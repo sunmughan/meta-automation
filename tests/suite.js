@@ -23,6 +23,7 @@
  */
 
 process.env.NODE_ENV = process.env.NODE_ENV || "test";
+process.env.ANTIBAN_IGNORE_WINDOW = process.env.ANTIBAN_IGNORE_WINDOW || "true";
 
 const assert = require("assert");
 const intentClassifier = require("../src/leads/intent-classifier");

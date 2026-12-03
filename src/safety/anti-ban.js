@@ -134,12 +134,14 @@ class AntiBan {
     }
 
     // 2. Activity window (human sleep hours)
-    const hour = new Date().getHours();
-    if (hour < ACTIVITY_WINDOW[0] || hour >= ACTIVITY_WINDOW[1]) {
-      return {
-        allowed: false,
-        reason: `Outside human activity window (${ACTIVITY_WINDOW[0]}:00-${ACTIVITY_WINDOW[1]}:00). Automation sleeps like a human.`,
-      };
+    if (process.env.ANTIBAN_IGNORE_WINDOW !== "true") {
+      const hour = new Date().getHours();
+      if (hour < ACTIVITY_WINDOW[0] || hour >= ACTIVITY_WINDOW[1]) {
+        return {
+          allowed: false,
+          reason: `Outside human activity window (${ACTIVITY_WINDOW[0]}:00-${ACTIVITY_WINDOW[1]}:00). Automation sleeps like a human.`,
+        };
+      }
     }
 
     // 3. Session break (prevent marathon sessions)

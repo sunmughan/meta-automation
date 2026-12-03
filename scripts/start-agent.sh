@@ -25,9 +25,21 @@ if [ -f "$PID_FILE" ]; then
 fi
 
 cd "$AGENT_DIR" || exit 1
+# Enforce mutual exclusivity: stop any active Job Autopilot before starting Social Autopilot
+if [ -f "$AGENT_DIR/job-agent.pid" ]; then
+    JOB_PID=$(cat "$AGENT_DIR/job-agent.pid" 2>/dev/null || true)
+    if [ -n "$JOB_PID" ] && kill -0 "$JOB_PID" 2>/dev/null; then
+        kill -TERM "$JOB_PID" 2>/dev/null || true
+        sleep 1
+        kill -9 "$JOB_PID" 2>/dev/null || true
+    fi
+    rm -f "$AGENT_DIR/job-agent.pid"
+fi
+
 nohup node threads-agent.js run < /dev/null >> "$LOG_FILE" 2>&1 &
 AGENT_PID=$!
 echo "$AGENT_PID" > "$PID_FILE"
+node -e 'try { const fs = require("fs"); fs.writeFileSync("autopilot-mode.json", JSON.stringify({ activeMode: "social", updatedAt: new Date().toISOString(), pid: Number(process.argv[1]) }, null, 2)); } catch (_) {}' "$AGENT_PID" 2>/dev/null || true
 
 sleep 1
 

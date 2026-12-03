@@ -15,7 +15,7 @@ if [ -f "$PID_FILE" ]; then
         if kill -0 "$PID" 2>/dev/null; then
             kill -9 "$PID" 2>/dev/null
         fi
-        rm -f "$PID_FILE"
+        rm -f "$PID_FILE" "$AGENT_DIR/autopilot-mode.json"
         echo "✅ Threads Agent stopped successfully."
         exit 0
     fi
@@ -27,6 +27,7 @@ PIDS=$(pgrep -f "node threads-agent\.js" | grep -v "$$")
 if [ -n "$PIDS" ]; then
     echo "Found running instances: $PIDS. Stopping..."
     pkill -f "node threads-agent\.js"
+    rm -f "$AGENT_DIR/autopilot-mode.json"
     echo "✅ Stopped."
 else
     echo "Threads Agent is not running."

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
-SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
+if [ -f "$SCRIPT_DIR/job-agent.pid" ]; then
+  JOB_PID="$(cat "$SCRIPT_DIR/job-agent.pid" 2>/dev/null || true)"
+  if [ -n "$JOB_PID" ] && kill -0 "$JOB_PID" 2>/dev/null; then
+    kill -TERM "$JOB_PID" 2>/dev/null || true
+    sleep 1
+    kill -9 "$JOB_PID" 2>/dev/null || true
+  fi
+  rm -f "$SCRIPT_DIR/job-agent.pid"
+fi
 pkill -f "node .*job-agent.js" 2>/dev/null || true
+rm -f "$SCRIPT_DIR/autopilot-mode.json" 2>/dev/null || true
 echo "Job revenue engine stopped."
