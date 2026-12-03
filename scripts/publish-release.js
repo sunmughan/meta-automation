@@ -156,7 +156,7 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 
 ### 🖥️ Cross-Platform (Linux, macOS, Windows, Android Termux) Fixes
 - **Portable Bash Shebangs & Permissions**: Replaced hardcoded Termux shebangs with \`#!/usr/bin/env bash\` across all root launcher/status/stop scripts and marked \`install-linux.sh\` and \`install-macos.sh\` executable.
-- **Job & Agent Script Alignment**: Fixed escaped \`\\${BASH_SOURCE[0]}\` path bugs in \`status-job-automation\` and \`stop-job-automation\`, and synced \`scripts/start-agent.sh\` / \`scripts/stop-agent.sh\` with \`autopilot-mode.json\` mutual exclusivity.
+- **Job & Agent Script Alignment**: Fixed escaped \`BASH_SOURCE[0]\` path bugs in \`status-job-automation\` and \`stop-job-automation\`, and synced \`scripts/start-agent.sh\` / \`scripts/stop-agent.sh\` with \`autopilot-mode.json\` mutual exclusivity.
 - **Windows PowerShell Fixes**: Fixed read-only \`$pid\` variable error in \`stop-automation.ps1\`, added \`autopilot-mode.json\` cleanup, and updated \`status-automation.ps1\` to report both Social (\`:9222\`) and Job (\`:9223\`) autopilots.
 - **24/7 Installer Test Reliability**: Added \`ANTIBAN_IGNORE_WINDOW=true\` in \`tests/suite.js\` so \`npm test\` and all OS installers pass at any hour.
 
