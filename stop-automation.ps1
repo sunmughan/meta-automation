@@ -1,4 +1,4 @@
-# Stops both Meta Automation execution planes. Browser windows remain open.
+﻿# Stops both Meta Automation execution planes. Browser windows remain open.
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $scriptDir
@@ -14,12 +14,12 @@ $files = @(
 
 foreach ($item in $files) {
     if (Test-Path $item.Path) {
-        $pid = Get-Content $item.Path -ErrorAction SilentlyContinue
-        if ($pid) {
-            $proc = Get-Process -Id $pid -ErrorAction SilentlyContinue
+        $workerPid = (Get-Content $item.Path -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($workerPid) {
+            $proc = Get-Process -Id $workerPid -ErrorAction SilentlyContinue
             if ($proc) {
-                Write-Host "Stopping $($item.Name) (PID $pid)..." -ForegroundColor Yellow
-                Stop-Process -Id $pid -ErrorAction SilentlyContinue
+                Write-Host "Stopping $($item.Name) (PID $workerPid)..." -ForegroundColor Yellow
+                Stop-Process -Id $workerPid -ErrorAction SilentlyContinue
             }
         }
         Remove-Item $item.Path -Force -ErrorAction SilentlyContinue
@@ -30,6 +30,10 @@ foreach ($item in $files) {
         Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
         Write-Host "Stopped orphaned $($item.Name) process (PID $($proc.ProcessId))." -ForegroundColor Green
     }
+}
+
+if (Test-Path "$scriptDir\autopilot-mode.json") {
+    Remove-Item "$scriptDir\autopilot-mode.json" -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "✅ Social + Job workers stopped." -ForegroundColor Green
