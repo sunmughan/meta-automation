@@ -1528,11 +1528,20 @@ async function runAllTests() {
     assert(!noOptInPrompt.includes("wa.me/"), "Non-opt-in prompt must not include wa.me link");
 
     const recipient = `test_wa_user_${Date.now()}`;
-    const firstCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
-    assert.strictEqual(firstCheck.allowed, true, "First WhatsApp share to new recipient should be allowed");
-    antiBan.recordWhatsAppLinkShared(recipient, "threads");
-    const repeatCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
-    assert.strictEqual(repeatCheck.allowed, false, "Repeat WhatsApp share to same recipient must be blocked");
+    try {
+      const firstCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
+      assert.strictEqual(firstCheck.allowed, true, "First WhatsApp share to new recipient should be allowed");
+      antiBan.recordWhatsAppLinkShared(recipient, "threads");
+      const repeatCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
+      assert.strictEqual(repeatCheck.allowed, false, "Repeat WhatsApp share to same recipient must be blocked");
+    } finally {
+      for (const [k, v] of Object.entries(stateStore.state.actions || {})) {
+        if (v && typeof v.targetId === "string" && v.targetId.startsWith("test_wa_user_")) {
+          delete stateStore.state.actions[k];
+        }
+      }
+      stateStore.saveState();
+    }
   });
 
   // 82. Local Pre-Filter, Normalized AI Cache, and Compact Snapshot Defaults

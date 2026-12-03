@@ -21,7 +21,7 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 
   console.log(`==> Publishing via GitHub REST API with GITHUB_TOKEN...`);
   const repo = "sunmughan/meta-automation";
-  const title = `${tag} - Comprehensive Cross-Platform Anti-Ban Fortification & Multi-Layer Stealth`;
+  const title = `${tag} - WhatsApp Anti-Ban Protection, Token & Speed Optimization, and Cross-Platform Fixes`;
 
   // 1. Check if release already exists
   const checkRes = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, {
@@ -143,26 +143,22 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 
     const releaseNotes = `## What's New in ${tag}
 
-### 🛡️ Multi-Layer Anti-Ban & Cross-Platform Stealth Engine
-- **CDP Anti-Detection Launch Flags**: Automatic injection of \`--disable-blink-features=AutomationControlled\`, \`--password-store=basic\`, and \`--enable-automation=false\` to eliminate automation artifacts at the browser engine level.
-- **Dynamic CDP Stealth Injections**: Injected on every new document to mask \`navigator.webdriver\`, emulate \`window.chrome.runtime\`/\`window.chrome.app\`, and normalize permissions queries across Threads, Instagram, Facebook, and LinkedIn tabs.
-- **Closed-Loop Warning & Action-Block Escalation**: Active real-time DOM detection for action blocks, temporary restrictions, captchas, and rate-limit dialogs. Immediately halts actions and escalates cooldown timers (30m / 120m / 24h emergency backoff) via \`AntiBan\`.
+### 🛡️ WhatsApp Anti-Ban Protection & Link Safety
+- **Opt-In Gating & Public Link Stripping**: \`sanitizeCommentForPlatform\` now strips raw \`wa.me\` and \`whatsapp.com\` links from public comments/replies by default, preventing cross-platform spam flags.
+- **Per-Recipient Deduplication & Rate Caps**: Added \`antiBan.canShareWhatsAppLink()\` and \`recordWhatsAppLinkShared()\` enforcing hourly/daily caps (\`WHATSAPP_LINK_MAX_PER_HOUR=2\`, \`WHATSAPP_LINK_MAX_PER_DAY=8\`), a 10-minute cooldown gap, and 7-day per-recipient deduplication.
+- **Safe Fallback Routing**: Non-opt-in or rate-limited DM inquiries automatically route to the company website or configured \`WHATSAPP_FALLBACK_BOOKING_URL\` instead of exposing raw WhatsApp links.
 
-### 🖱️ Humanized Interaction Mechanics
-- **Cubic Bezier Mouse Movement**: Replaced instant coordinate jumps with natural human mouse trajectories (\`humanMouseMove\` and \`humanClick\`) featuring randomized control points and velocity easing.
-- **Micro-Jitter Coordinates**: Element clicks land within a natural randomized bounding area rather than fixed mathematical centers.
-- **Dynamic Typing Cadence**: Keystroke jitter (22–55ms) with natural cognitive pauses between words (40–120ms) and sentence boundaries (70–210ms).
+### ⚡ Heavy Token Reduction & Throughput Optimization
+- **Zero-Token Local Pre-Filter**: Added \`prefilterObviousNoise()\` in \`AiDecisionEngine\` to discard spam, memes, job-seekers, salaried recruitment, out-of-scope posts, and community polls before invoking the LLM.
+- **Normalized AI Caching & In-Flight Deduplication**: Upgraded \`AiQueue\` with normalized content \`cacheKey\` support, in-flight request deduplication, 10-minute TTL (\`AI_CACHE_TTL_MS\`), and a 500-entry cache cap.
+- **Slim Live DOM Snapshots**: Reduced \`UniversalBrowserAgent\` snapshot caps (\`maxInteractive: 100\`, \`maxCards: 10\`) and field lengths by ~75–80%, and added deterministic security/transition checks in \`GlobalGuard\` and \`AgenticSocialRunner\`.
+- **Faster AI Execution**: Raised default \`AiQueue\` concurrency to \`3\`, routed lightweight classification/guard/verification tasks to \`Low\` reasoning effort, reduced local RPC polling from \`1000ms\` to \`350ms\`, and parallelized post qualification in \`commandAnalyze\`.
 
-### 💼 Job Engine (Freelancer) Full Anti-Ban Protection
-- **Integrated Marketplace Limits**: Extended \`PLATFORM_LIMITS\` and \`MIN_ACTION_GAP_SECONDS\` to Freelancer and Upwork proposals (\`bid\` and \`apply\` actions).
-- **Enforced Safety Gates**: Pre-application rate limit checks, human reading delays, and verified submission tracking before recording success.
-
-### 📸 Instagram Guarded Live Interaction Pipeline
-- **CDP Execution Engine**: Upgraded from mock placeholder to active live posting pipeline with duplicate prevention, checkpoint detection, and DOM verification.
-
-### 🧪 Resilient Browser Auto-Detection & Semantic Fallback
-- **Auto-Browser Resolution**: Gracefully resolves the primary browser candidate profile without crashing in headless container environments.
-- **Grounded Semantic AI Matching**: Refined capability matching to accurately qualify natural language buyer inquiries and career advice posts.
+### 🖥️ Cross-Platform (Linux, macOS, Windows, Android Termux) Fixes
+- **Portable Bash Shebangs & Permissions**: Replaced hardcoded Termux shebangs with \`#!/usr/bin/env bash\` across all root launcher/status/stop scripts and marked \`install-linux.sh\` and \`install-macos.sh\` executable.
+- **Job & Agent Script Alignment**: Fixed escaped \`\\${BASH_SOURCE[0]}\` path bugs in \`status-job-automation\` and \`stop-job-automation\`, and synced \`scripts/start-agent.sh\` / \`scripts/stop-agent.sh\` with \`autopilot-mode.json\` mutual exclusivity.
+- **Windows PowerShell Fixes**: Fixed read-only \`$pid\` variable error in \`stop-automation.ps1\`, added \`autopilot-mode.json\` cleanup, and updated \`status-automation.ps1\` to report both Social (\`:9222\`) and Job (\`:9223\`) autopilots.
+- **24/7 Installer Test Reliability**: Added \`ANTIBAN_IGNORE_WINDOW=true\` in \`tests/suite.js\` so \`npm test\` and all OS installers pass at any hour.
 
 ---
 
