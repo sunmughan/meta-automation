@@ -297,7 +297,6 @@ class AiRuntime {
         port: session.port,
         path: "/exa.language_server_pb.LanguageServerService/" + endpoint,
         method: "POST",
-        rejectUnauthorized: false,
         headers: {
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(data),
