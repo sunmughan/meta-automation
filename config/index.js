@@ -129,6 +129,17 @@ const CONFIG = {
   MAX_TOTAL_REPLIES_PER_HOUR: Number(process.env.MAX_TOTAL_REPLIES_PER_HOUR) || 15,
   MAX_DM_REPLIES_PER_HOUR: Number(process.env.MAX_DM_REPLIES_PER_HOUR) || 10,
 
+  // WhatsApp Anti-Ban Protection
+  WHATSAPP_LINK_REQUIRE_OPT_IN: process.env.WHATSAPP_LINK_REQUIRE_OPT_IN !== "false",
+  WHATSAPP_LINK_MAX_PER_HOUR: Math.max(1, Number(process.env.WHATSAPP_LINK_MAX_PER_HOUR) || 2),
+  WHATSAPP_LINK_MAX_PER_DAY: Math.max(1, Number(process.env.WHATSAPP_LINK_MAX_PER_DAY) || 8),
+  WHATSAPP_LINK_MIN_GAP_SECONDS: Math.max(60, Number(process.env.WHATSAPP_LINK_MIN_GAP_SECONDS) || 600),
+  WHATSAPP_FALLBACK_BOOKING_URL: process.env.WHATSAPP_FALLBACK_BOOKING_URL || "",
+
+  // AI Effort & Throughput
+  ANTIGRAVITY_CLASSIFY_EFFORT: process.env.ANTIGRAVITY_CLASSIFY_EFFORT || "low",
+  AI_CACHE_TTL_MS: Math.max(10000, Number(process.env.AI_CACHE_TTL_MS) || 600000),
+
   // Action Delays (ms)
   MIN_ACTION_DELAY_MS: Number(process.env.MIN_ACTION_DELAY_MS) || 15000,
   MAX_ACTION_DELAY_MS: Number(process.env.MAX_ACTION_DELAY_MS) || 45000,

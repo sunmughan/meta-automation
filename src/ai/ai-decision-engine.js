@@ -16,10 +16,12 @@
  * - profiles.md (Official URLs)
  */
 
+const CONFIG = require("../../config");
 const knowledge = require("../knowledge/knowledge-engine");
 const commentGenerator = require("../engagement/comment-generator");
 const aiRuntime = require("./ai-runtime");
 const stateStore = require("../storage/state-store");
+const antiBan = require("../safety/anti-ban");
 const logger = require("../logging/logger");
 
 class AiDecisionEngine {
@@ -118,6 +120,98 @@ class AiDecisionEngine {
   }
 
   /**
+   * Fast zero-token local pre-filter for obvious noise, spam, job seekers,
+   * salaried recruitment, seller promos, and community polls.
+   * Returns a decision object if discarded locally, or null to proceed to AI.
+   */
+  prefilterObviousNoise(post) {
+    const rawText = String(post?.text || "").trim();
+    if (!rawText || rawText.length < 15 || rawText.split(/\s+/).length < 3) {
+      return {
+        intent: "IRRELEVANT",
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        reason: "Local pre-filter: post text too short for meaningful analysis."
+      };
+    }
+
+    const lower = rawText.toLowerCase();
+    // Never pre-filter direct brand or founder inquiries
+    if (/\b(codeair|sunmughan|pixelgo)\b/i.test(lower)) return null;
+
+    if (/\b(hiring\s+(a\s+)?(full-time|part-time|senior|junior|lead|developer|engineer|designer)|salary\s+\$|401k|healthcare|send\s+resume|careers@)\b/i.test(lower)) {
+      return {
+        intent: "RECRUITMENT",
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        reason: "Local pre-filter: corporate salaried recruitment ignored."
+      };
+    }
+
+    if (/\b(logo\s+design(er)?|graphic\s+design(er)?|accounting|tax\s+filing|video\s+editor|bookkeeping)\b/i.test(lower)) {
+      return {
+        qualified: false,
+        intent: "OUT_OF_SCOPE",
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        reason: "Local pre-filter: out-of-scope service request."
+      };
+    }
+
+    if (/\b(what\s+(tech\s+)?stack\s+are\s+you|what\s+is\s+your\s+go-to|what\s+is\s+the\s+most\s+important\s+thing|saving\s+you\s+the\s+most\s+time|what\s+outreach\s+strategy\s+is\s+working\s+best)\b/i.test(lower)) {
+      return {
+        qualified: false,
+        intent: "IRRELEVANT",
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        reason: "Local pre-filter: community opinion poll ignored."
+      };
+    }
+
+    if (/\b(i\s+build\s+websites|who\s+needs?\s+(a\s+)?(website|developer|app)|available\s+for\s+(freelance|hire)|hire\s+my\s+agency|offering\s+(my|our)\s+services|contact\s+us\s+for\s+best\s+rates|dm\s+for\s+cheap|accepting\s+new\s+clients|dm\s+(me\s+)?for\s+rates|check\s+out\s+my\s+latest\s+client\s+website|we\s+design\s+and\s+build|duo\s+is\s+here)\b/i.test(lower)) {
+      return {
+        intent: "SERVICE_PROVIDER",
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        reason: "Local pre-filter: promotional service provider post ignored."
+      };
+    }
+
+    const isJobSeeker = /\b(open\s+to\s+work|looking\s+for\s+(a\s+)?job|seeking\s+(employment|opportunities|roles)|entry\s+level|fresher|internship|hire\s+me|my\s+resume|resume\s+attached)\b/i.test(lower);
+    const isCareerAdvice = /\b(career\s+(paths?|advice|transition)|job\s+titles?|finished\s+my\s+ba|what\s+career)\b/i.test(lower);
+    const isSpamOrMeme = /\b(crypto|airdrop|giveaway|forex|casinos?|slots?|telegram\s+group|whatsapp\s+group)\b/i.test(lower);
+    if (isJobSeeker || isCareerAdvice || isSpamOrMeme) {
+      return {
+        intent: isCareerAdvice ? "CAREER_ADVICE" : (isJobSeeker ? "JOB_SEEKER" : "SPAM"),
+        decision: "IGNORED",
+        is_genuine_buyer: false,
+        service_match: false,
+        representation: "IGNORE",
+        should_reply: false,
+        lead_type: isCareerAdvice ? "CAREER_ADVICE" : (isJobSeeker ? "JOB_SEEKER" : "SPAM"),
+        reason: "Local pre-filter: job seeker, career advice, or spam ignored."
+      };
+    }
+
+    return null;
+  }
+
+  /**
    * Deep Semantic AI reasoning across the post context and knowledge base.
    * Evaluates intent, requirement, target entity, capability matching, and representation.
    *
@@ -137,8 +231,10 @@ class AiDecisionEngine {
       };
     }
 
-    // All classification — including community polls, opinion surveys, and tech discussions —
-    // is handled by the Antigravity Gemini AI reasoning engine. Zero regex pre-filters.
+    if (!options.forceAiFailure && !options.simulateFailure && !options.skipPrefilter) {
+      const prefiltered = this.prefilterObviousNoise(post);
+      if (prefiltered) return prefiltered;
+    }
 
     try {
       if (options.forceAiFailure || options.simulateFailure) {
@@ -156,7 +252,13 @@ class AiDecisionEngine {
         };
       }
       const prompt = this.buildFullSemanticPrompt(post);
-      const aiRes = await aiRuntime.callAi(prompt, { taskType: "POST_ANALYSIS" });
+      const normalizedTextKey = text.toLowerCase().replace(/\s+/g, " ").slice(0, 400);
+      const postPlatform = post?.platform || (String(post?.postId || "").startsWith("fb") ? "facebook" : (String(post?.postId || "").startsWith("li") ? "linkedin" : "threads"));
+      const aiRes = await aiRuntime.callAi(prompt, {
+        taskType: "POST_ANALYSIS",
+        effort: CONFIG.ANTIGRAVITY_CLASSIFY_EFFORT || "low",
+        cacheKey: `POST_ANALYSIS:${postPlatform}:${normalizedTextKey}`
+      });
       if (aiRes && (aiRes.intent || aiRes.decision)) {
         return this.normalizeAiResponse(aiRes, post);
       }
@@ -646,6 +748,14 @@ class AiDecisionEngine {
     const lower = incomingMessage.toLowerCase();
     const needsHumanReview = /\b(lawyer|sue|court|scam|fraud|police|nda|contract\s+dispute)\b/i.test(lower);
 
+    // WhatsApp anti-ban gate: only allow wa.me links when explicitly requested/opted-in AND within rate limits
+    const isExplicitCallOptIn = conversationStage === "DISCOVERY_CALL" ||
+      /\b(call|schedule|phone|meeting|consultation|whatsapp|book\s+(a\s+)?(call|time|slot))\b/i.test(incomingMessage);
+    const waGate = (!CONFIG.WHATSAPP_LINK_REQUIRE_OPT_IN || isExplicitCallOptIn)
+      ? antiBan.canShareWhatsAppLink(username, platform)
+      : { allowed: false, reason: "Recipient has not opted in to a call/WhatsApp yet." };
+    normalizedContext.allowWhatsAppLink = waGate.allowed;
+
     try {
       const prompt = this.buildConversationTurnPrompt(normalizedContext);
       const aiRes = await aiRuntime.callAi(prompt, { taskType: "REPLY_GENERATION" });
@@ -660,7 +770,7 @@ class AiDecisionEngine {
           responseMessage = `Understood. Feel free to connect directly if you have any questions regarding ${company.name}'s custom engineering services.`;
         }
 
-        responseMessage = this.sanitizeCommentForPlatform(responseMessage, platform);
+        responseMessage = this.sanitizeCommentForPlatform(responseMessage, platform, { allowWhatsApp: waGate.allowed });
 
         return {
           intent: aiRes.intent || "PROJECT_INQUIRY",
@@ -693,15 +803,17 @@ class AiDecisionEngine {
       }
 
       const profiles = knowledge.getOfficialProfiles();
+      const companyUrl = CONFIG.WHATSAPP_FALLBACK_BOOKING_URL || profiles.company?.website || knowledge.getCompanyInfo().website || "";
       const whatsappUrl = knowledge.getWhatsAppUrl() || profiles.company?.whatsapp || profiles.founder?.whatsapp || "";
       const isCallRequest = conversationStage === "DISCOVERY_CALL" || /\b(call|schedule|phone|meeting|consultation|whatsapp)\b/i.test(incomingMessage);
+      const safeBookingUrl = (waGate.allowed && whatsappUrl) ? whatsappUrl : companyUrl;
       let fallbackMsg = isCallRequest
-        ? (whatsappUrl
-            ? `We would be happy to discuss your project requirements! Feel free to connect directly to book a discovery call: ${whatsappUrl}`
+        ? (safeBookingUrl
+            ? `We would be happy to discuss your project requirements! Feel free to connect directly to book a discovery call: ${safeBookingUrl}`
             : `We would be happy to discuss your project requirements! Please share your contact details or requirements, and our team will follow up promptly.`)
         : "Thanks for reaching out! A member of our technical team will follow up with you shortly.";
 
-      fallbackMsg = this.sanitizeCommentForPlatform(fallbackMsg, platform);
+      fallbackMsg = this.sanitizeCommentForPlatform(fallbackMsg, platform, { allowWhatsApp: waGate.allowed });
 
       return {
         intent: isCallRequest ? "PROJECT_INQUIRY" : "AI_ERROR",
@@ -750,7 +862,8 @@ class AiDecisionEngine {
     const companyUrl = profiles.company.website || company.website || "";
     const founderUrl = isFbOrLi ? companyUrl : (profiles.founder.linkedin || profiles.founder.profileUrl || "");
     const productUrl = profiles.company.productUrl || company.productUrl || profiles.company.pixelgo || "";
-    const whatsappUrl = knowledge.getWhatsAppUrl() || profiles.company.whatsapp || profiles.founder.whatsapp || "";
+    const rawWhatsappUrl = knowledge.getWhatsAppUrl() || profiles.company.whatsapp || profiles.founder.whatsapp || "";
+    const whatsappUrl = context.allowWhatsAppLink === false ? (CONFIG.WHATSAPP_FALLBACK_BOOKING_URL || companyUrl) : rawWhatsappUrl;
 
     return `
 CRITICAL OPERATIONAL CONSTRAINT:
@@ -766,10 +879,10 @@ Positioning & Official Profiles:
   * Official WhatsApp (Discovery & Meeting Booking): ${whatsappUrl}
 
 Approved Capabilities:
-${approved.slice(0, 20).map(s => `- ${s}`).join("\n")}
+${approved.slice(0, 12).map(s => `- ${s}`).join("\n")}
 
 Excluded Non-Core Capabilities:
-${excluded.slice(0, 10).map(s => `- ${s}`).join("\n")}
+${excluded.slice(0, 6).map(s => `- ${s}`).join("\n")}
 
 Conversation Context:
 - User Handle: @${username}
@@ -781,7 +894,9 @@ Conversation Context:
 INSTRUCTIONS:
 1. Recipient Intent & Dynamic Response Generation:
    - If recipient is ready to book a call, schedule a meeting, discuss timeline/scope directly, or asks for WhatsApp/phone/call link:
-     Warmly provide the direct WhatsApp consultation link (${whatsappUrl}) to connect directly with ${founder.name} / ${company.name} and discuss the project. Set intent: "PROJECT_INQUIRY", conversation_stage: "DISCOVERY_CALL".
+     ${context.allowWhatsAppLink === false
+       ? `Direct them to ${companyUrl} to schedule or share project details. Do NOT include any wa.me or WhatsApp link.`
+       : `Warmly provide the direct WhatsApp consultation link (${whatsappUrl}) to connect directly with ${founder.name} / ${company.name} and discuss the project.`} Set intent: "PROJECT_INQUIRY", conversation_stage: "DISCOVERY_CALL".
    - If recipient is selling/offering B2B lead generation lists, scrapers, databases, or marketing outreach:
      Politely decline in natural conversational English. Clarify that ${company.name} specializes strictly in software development and does not purchase external lead batches or lead generation services. Never ask questions about software architecture, tech stacks, or project timelines when declining lead proposals. Set intent: "LEAD_GENERATION_DECLINED", service_match: false, conversation_stage: "CLOSED".
    - If recipient is asking for a job, internship, or employment:
@@ -820,11 +935,17 @@ OUTPUT STRICT JSON:
    * @param {string} platform - Target platform: "facebook" | "linkedin" | "threads"
    * @returns {string} Sanitized comment
    */
-  sanitizeCommentForPlatform(comment, platform = "threads") {
+  sanitizeCommentForPlatform(comment, platform = "threads", options = {}) {
     if (!comment || typeof comment !== "string") return comment;
 
     const profiles = knowledge.getOfficialProfiles();
     const companyUrl = profiles.company.website || knowledge.getCompanyInfo().website || "";
+    const fallbackUrl = CONFIG.WHATSAPP_FALLBACK_BOOKING_URL || companyUrl;
+
+    // Never leak raw wa.me / whatsapp.com links in public comments or when WhatsApp gating disallows it
+    if (!options.allowWhatsApp) {
+      comment = comment.replace(/https?:\/\/(www\.)?(wa\.me|api\.whatsapp\.com|whatsapp\.com)\/[^\s)]+/gi, fallbackUrl);
+    }
 
     if (platform === "facebook" || platform === "linkedin") {
       // Replace ALL linkedin.com/in/* profile URLs with company website
@@ -874,16 +995,16 @@ Official URLs:
 - Founder / Agency URL: ${founderUrl} ${isFacebook ? "(Note: On Facebook, use company website; NEVER use linkedin.com links to prevent reCAPTCHA preview cards)" : ""}
 
 Approved Capabilities:
-${approved.slice(0, 25).map(s => `- ${s}`).join("\n")}
+${approved.slice(0, 12).map(s => `- ${s}`).join("\n")}
 
 Excluded Non-Core Capabilities:
-${excluded.slice(0, 10).map(s => `- ${s}`).join("\n")}
+${excluded.slice(0, 6).map(s => `- ${s}`).join("\n")}
 
-Analyze this social media post with zero bias:
+Analyze this social media post:
 POST_ID: ${post.postId || "none"}
 AUTHOR: @${post.username || "user"}
 CONTENT:
-"""${post.text || ""}"""
+"""${String(post.text || "").slice(0, 1200)}"""
 
 CRITICAL INSTRUCTIONS:
 1. Classify INTENT: BUYER | BRAND_INQUIRY | FOUNDER_INQUIRY | CAPABILITY_INQUIRY | CAREER_ADVICE | LEAD_GENERATION_BUYER | RECRUITMENT | JOB_SEEKER | SERVICE_PROVIDER | NETWORKING | IRRELEVANT | NEEDS_REVIEW

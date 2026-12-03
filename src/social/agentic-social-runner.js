@@ -34,6 +34,27 @@ const PLATFORM_ORIGINS = {
 
 const SIDE_EFFECT_ACTIONS = new Set(["LIKE", "COMMENT", "REPLY", "DM", "CONNECT", "FOLLOW", "PUBLISH"]);
 
+function compactSnapshotForAi(snapshot) {
+  if (!snapshot) return {};
+  return {
+    url: snapshot.url,
+    title: snapshot.title,
+    bodyText: String(snapshot.bodyText || "").slice(0, 1500),
+    activeDialogs: snapshot.activeDialogs || [],
+    visibleCards: (snapshot.visibleCards || []).slice(0, 8).map(c => ({
+      author: c.author,
+      text: String(c.text || "").slice(0, 300)
+    })),
+    interactiveElements: (snapshot.interactiveElements || []).slice(0, 60).map(e => ({
+      id: e.id,
+      role: e.role,
+      name: e.name,
+      editable: e.editable,
+      disabled: e.disabled
+    }))
+  };
+}
+
 function buildAgentPlanPrompt({ platform, goal, snapshot, nextAction, visualEvidence, previous }) {
   return [
     "You are the execution planner inside a browser agent.",
@@ -58,7 +79,7 @@ function buildAgentPlanPrompt({ platform, goal, snapshot, nextAction, visualEvid
     "PREVIOUS EXECUTION:",
     JSON.stringify(previous || []),
     "CURRENT LIVE SNAPSHOT:",
-    JSON.stringify(snapshot),
+    JSON.stringify(compactSnapshotForAi(snapshot)),
     "",
     "SCHEMA:",
     JSON.stringify({
@@ -76,6 +97,14 @@ function buildAgentPlanPrompt({ platform, goal, snapshot, nextAction, visualEvid
 }
 
 async function verifyTransition({ platform, before, after, action }) {
+  const actionType = String(action?.type || "").toUpperCase();
+  if (actionType === "SCROLL" || actionType === "WAIT") {
+    return { verified: true, reason: "Deterministic scroll/wait transition", evidence: after?.url || "" };
+  }
+  if ((actionType === "NAVIGATE" || actionType === "BACK" || actionType === "OPEN") && after?.url && after.url !== before?.url) {
+    return { verified: true, reason: "URL changed after navigation action", evidence: after.url };
+  }
+
   const prompt = [
     "You are an evidence verifier.",
     "Compare the two live browser observations and determine whether the requested action produced the expected visible change.",
@@ -86,15 +115,16 @@ async function verifyTransition({ platform, before, after, action }) {
     "ACTION:",
     JSON.stringify(action),
     "BEFORE:",
-    JSON.stringify(before),
+    JSON.stringify({ url: before?.url, title: before?.title, bodyText: String(before?.bodyText || "").slice(0, 800), dialogs: before?.activeDialogs }),
     "AFTER:",
-    JSON.stringify(after)
+    JSON.stringify({ url: after?.url, title: after?.title, bodyText: String(after?.bodyText || "").slice(0, 800), dialogs: after?.activeDialogs })
   ].join("\n");
 
   return aiRuntime.callAi(prompt, {
     taskType: "ACTION_VERIFICATION",
     priority: 0,
-    retries: 1
+    retries: 1,
+    effort: "low"
   });
 }
 
@@ -159,7 +189,7 @@ class AgenticSocialRunner {
 
       const nextAction = await this.nextBestAction.decide({
         platform,
-        snapshot,
+        snapshot: compactSnapshotForAi(snapshot),
         people,
         goal
       });

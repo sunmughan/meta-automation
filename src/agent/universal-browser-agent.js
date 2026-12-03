@@ -21,8 +21,8 @@ class UniversalBrowserAgent {
     if (!page) throw new Error("UniversalBrowserAgent requires a Puppeteer page");
     this.page = page;
     this.platform = platform;
-    this.maxInteractive = options.maxInteractive || 300;
-    this.maxCards = options.maxCards || 20;
+    this.maxInteractive = options.maxInteractive || 100;
+    this.maxCards = options.maxCards || 10;
     this.lastCursor = { x: 0, y: 0 };
   }
 
@@ -39,7 +39,7 @@ class UniversalBrowserAgent {
         return s.display !== "none" && s.visibility !== "hidden" && s.opacity !== "0";
       };
       const roleOf = el => String(el.getAttribute("role") || el.tagName || "").toLowerCase();
-      const nameOf = el => cleanText(el.getAttribute("aria-label") || el.getAttribute("aria-description") || el.getAttribute("title") || el.innerText || el.textContent || "", 300);
+      const nameOf = el => cleanText(el.getAttribute("aria-label") || el.getAttribute("aria-description") || el.getAttribute("title") || el.innerText || el.textContent || "", 120);
       const all = [];
       const visit = (el, path) => {
         if (!el || el.nodeType !== 1) return;
@@ -58,7 +58,7 @@ class UniversalBrowserAgent {
         const tag = el.tagName.toLowerCase();
         const role = roleOf(el);
         const type = cleanText(el.getAttribute("type") || "", 60).toLowerCase();
-        const text = cleanText(el.innerText || el.textContent || "", 700);
+        const text = cleanText(el.innerText || el.textContent || "", 160);
         const editable = Boolean(el.isContentEditable || tag === "textarea" || (tag === "input" && type !== "hidden") || role === "textbox");
         const disabled = Boolean(el.disabled || el.getAttribute("aria-disabled") === "true");
         const isInteractive = tag === "button" || tag === "a" || tag === "input" || tag === "textarea" || role === "button" || role === "link" || role === "textbox" || role === "tab" || role === "menuitem" || role === "checkbox" || role === "switch" || editable || el.hasAttribute("tabindex");
@@ -70,31 +70,31 @@ class UniversalBrowserAgent {
             tag, role,
             name: nameOf(el),
             text,
-            placeholder: cleanText(el.getAttribute("placeholder") || "", 160),
+            placeholder: cleanText(el.getAttribute("placeholder") || "", 100),
             type, editable, disabled,
-            href: cleanText(el.getAttribute("href") || "", 500),
+            href: cleanText(el.getAttribute("href") || "", 200),
             bounds: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
           });
         }
-        if (role === "dialog" || el.getAttribute("aria-modal") === "true") dialogs.push({ path: item.path, name: nameOf(el), text: cleanText(text, 1000) });
+        if (role === "dialog" || el.getAttribute("aria-modal") === "true") dialogs.push({ path: item.path, name: nameOf(el), text: cleanText(text, 400) });
         if ((tag === "article" || role === "article") && cards.length < cardLimit) {
           const descendantLinks = [];
           for (const linked of all) {
             if (linked.path.length <= item.path.length) continue;
             if (!item.path.every((v, i) => linked.path[i] === v)) continue;
-            if (linked.el.tagName.toLowerCase() === "a" && descendantLinks.length < 8) {
+            if (linked.el.tagName.toLowerCase() === "a" && descendantLinks.length < 5) {
               descendantLinks.push({
-                text: cleanText(linked.el.innerText || linked.el.textContent || linked.el.getAttribute("aria-label") || "", 120),
-                href: cleanText(linked.el.getAttribute("href") || "", 500)
+                text: cleanText(linked.el.innerText || linked.el.textContent || linked.el.getAttribute("aria-label") || "", 80),
+                href: cleanText(linked.el.getAttribute("href") || "", 200)
               });
             }
           }
           const authorLink = descendantLinks.find(link => link.text);
-          cards.push({ path: item.path, text: cleanText(text, 1200), author: authorLink?.text || "", hrefs: descendantLinks });
+          cards.push({ path: item.path, text: cleanText(text, 500), author: authorLink?.text || "", hrefs: descendantLinks });
         }
-        if (tag === "a") links.push({ path: item.path, text: cleanText(el.innerText || el.textContent || "", 160), href: cleanText(el.getAttribute("href") || "", 500) });
+        if (tag === "a" && links.length < 50) links.push({ path: item.path, text: cleanText(el.innerText || el.textContent || "", 100), href: cleanText(el.getAttribute("href") || "", 200) });
       }
-      return { url: window.location.href, title: document.title || "", bodyText: cleanText(document.body?.innerText || "", 16000), interactiveElements: interactive, visibleCards: cards, activeDialogs: dialogs, visibleLinks: links.slice(0, 200), capturedAt: new Date().toISOString() };
+      return { url: window.location.href, title: document.title || "", bodyText: cleanText(document.body?.innerText || "", 4000), interactiveElements: interactive, visibleCards: cards, activeDialogs: dialogs, visibleLinks: links, capturedAt: new Date().toISOString() };
     }, { maxInteractive, maxCards });
     logger.info("[UNIVERSAL AGENT SNAPSHOT] " + this.platform.toUpperCase() + " " + label + " interactive=" + snapshot.interactiveElements.length);
     return snapshot;

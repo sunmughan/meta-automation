@@ -222,21 +222,27 @@ async function commandAnalyze(options = {}) {
   let warmCount = 0;
   let ignoredCount = 0;
 
-  for (let i = 0; i < targetPosts.length; i++) {
-    const post = targetPosts[i];
-
-    // Enforce freshness guard
+  // Pre-qualify fresh posts concurrently (bounded by AiQueue concurrency) to cut cycle latency
+  const freshPosts = [];
+  for (const post of targetPosts) {
     if (!isPostFresh(post)) {
       ignoredCount++;
       stateStore.updatePostStatus(post.postId, "IGNORED", {
         reason: "Post is too old (>36h). Only fresh leads are engaged."
       }, post.platform || "threads");
-      continue;
+    } else {
+      stateStore.updatePostStatus(post.postId, "ANALYZING", {}, post.platform || "threads");
+      freshPosts.push(post);
     }
+  }
 
-    // 1. Primary Grounded Semantic AI Reasoning (Zero Premature Discards)
-    stateStore.updatePostStatus(post.postId, "ANALYZING", {}, post.platform || "threads");
-    const decision = await aiDecisionEngine.qualifyPost(post, { useAiCall: true });
+  const decisions = await Promise.all(
+    freshPosts.map(post => aiDecisionEngine.qualifyPost(post, { useAiCall: true }))
+  );
+
+  for (let i = 0; i < freshPosts.length; i++) {
+    const post = freshPosts[i];
+    const decision = decisions[i];
 
     const isQualified = decision.is_genuine_buyer && (decision.decision === "QUALIFIED" || decision.temperature === "HOT" || decision.temperature === "WARM");
     const temperature = decision.temperature || "WARM";

@@ -62,14 +62,16 @@ ${cleanPrompt}`;
     "--print-timeout", Math.max(1, Math.ceil(timeoutMs / 1000)) + "s"
   ];
   const rawModel = String(process.env.ANTIGRAVITY_MODEL || "").trim();
+  const rawEffort = String(options.effort || process.env.ANTIGRAVITY_EFFORT || "high").trim().toLowerCase();
+  const effortLabel = rawEffort === "low" ? "Low" : (rawEffort === "medium" ? "Medium" : "High");
   if (rawModel) {
     if (rawModel.includes("(") && rawModel.includes(")")) {
       args.push("--model", rawModel);
     } else {
-      args.push("--model", `${rawModel} (High)`);
+      args.push("--model", `${rawModel} (${effortLabel})`);
     }
   } else {
-    args.push("--model", "Gemini 3.8 Flash (High)");
+    args.push("--model", `Gemini 3.8 Flash (${effortLabel})`);
   }
 
   return new Promise((resolve, reject) => {

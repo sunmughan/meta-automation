@@ -1503,9 +1503,69 @@ async function runAllTests() {
     assert.strictEqual(browserManager.isPageAlive(healthyPage), true, "Healthy page is alive");
   });
 
+  // 81. WhatsApp Anti-Ban Link Safety & Opt-In Gating
+  await test("81. WhatsApp anti-ban gates public comments, non-opt-in prompts, and repeat recipients", async () => {
+    const antiBan = require("../src/safety/anti-ban");
+    const sanitizedPublic = aiDecisionEngine.sanitizeCommentForPlatform(
+      "Let's chat! https://wa.me/codeair",
+      "threads"
+    );
+    assert(!sanitizedPublic.includes("wa.me"), "Public comment must strip wa.me link");
+
+    const sanitizedOptInDm = aiDecisionEngine.sanitizeCommentForPlatform(
+      "Book a call: https://wa.me/codeair",
+      "threads",
+      { allowWhatsApp: true }
+    );
+    assert(sanitizedOptInDm.includes("https://wa.me/codeair"), "Opt-in DM may keep wa.me link");
+
+    const noOptInPrompt = aiDecisionEngine.buildConversationTurnPrompt({
+      incomingMessage: "What services do you offer?",
+      conversationStage: "DISCOVERY",
+      allowWhatsAppLink: false
+    });
+    assert(!noOptInPrompt.includes("wa.me/"), "Non-opt-in prompt must not include wa.me link");
+
+    const recipient = `test_wa_user_${Date.now()}`;
+    const firstCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
+    assert.strictEqual(firstCheck.allowed, true, "First WhatsApp share to new recipient should be allowed");
+    antiBan.recordWhatsAppLinkShared(recipient, "threads");
+    const repeatCheck = antiBan.canShareWhatsAppLink(recipient, "threads");
+    assert.strictEqual(repeatCheck.allowed, false, "Repeat WhatsApp share to same recipient must be blocked");
+  });
+
+  // 82. Local Pre-Filter, Normalized AI Cache, and Compact Snapshot Defaults
+  await test("82. Local pre-filter, AI queue cache deduplication, and compact UniversalBrowserAgent limits", async () => {
+    const aiRuntime = require("../src/ai/ai-runtime");
+    const { UniversalBrowserAgent } = require("../src/agent/universal-browser-agent");
+
+    const spamDecision = await aiDecisionEngine.qualifyPost({
+      postId: "test_spam_81",
+      username: "spammer",
+      text: "Join our crypto airdrop and forex signals telegram group now!"
+    });
+    assert.strictEqual(spamDecision.qualified, false, "Spam post must be discarded locally");
+
+    let execCount = 0;
+    const executor = async () => { execCount++; return { ok: true }; };
+    const key = `TEST_DEDUP_${Date.now()}`;
+    const [r1, r2] = await Promise.all([
+      aiRuntime.queue.enqueue("POST_ANALYSIS", "prompt A", executor, { cacheKey: key }),
+      aiRuntime.queue.enqueue("POST_ANALYSIS", "prompt B", executor, { cacheKey: key })
+    ]);
+    assert.strictEqual(execCount, 1, "In-flight and cached calls with same cacheKey must execute only once");
+    assert.deepStrictEqual(r1, { ok: true });
+    assert.deepStrictEqual(r2, { ok: true });
+
+    const mockPage = { evaluate: async () => ({}) };
+    const uba = new UniversalBrowserAgent(mockPage, "threads");
+    assert(uba.maxInteractive <= 100, "UniversalBrowserAgent maxInteractive must be <= 100");
+    assert(uba.maxCards <= 10, "UniversalBrowserAgent maxCards must be <= 10");
+  });
+
   // Clean up any test actions recorded in stateStore so they never pollute production rate limiter
   for (const [k, v] of Object.entries(stateStore.state.actions || {})) {
-    if (v.targetId && v.targetId.startsWith("test_")) {
+    if (v && typeof v.targetId === "string" && v.targetId.startsWith("test_")) {
       delete stateStore.state.actions[k];
     }
   }

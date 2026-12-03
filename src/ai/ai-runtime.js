@@ -14,13 +14,15 @@ const { callAntigravityCli } = require("./antigravity-cli-runtime");
  * Prevents process thrashing, enforces priority scheduling, and caches results.
  */
 class AiQueue {
-  constructor(concurrency = 1) {
+  constructor(concurrency = 2) {
     this.concurrency = concurrency;
     this.queue = []; // Array of { id, type, priority, prompt, executor, resolve, reject, options }
     this.activeCount = 0;
     this.completedCount = 0;
     this.cache = new Map(); // cacheKey -> { result, expiresAt }
-    this.cacheTtlMs = 120000; // 2-minute deduplication window
+    this.inFlight = new Map(); // cacheKey -> Promise
+    this.cacheTtlMs = CONFIG.AI_CACHE_TTL_MS || 600000; // 10-minute deduplication window
+    this.maxCacheEntries = 500;
   }
 
   /**
@@ -28,11 +30,15 @@ class AiQueue {
    * Task types: "DM_RESPONSE" | "REPLY_GENERATION" | "COMMENT_SYNTHESIS" | "POST_ANALYSIS"
    */
   enqueue(type, prompt, executor, options = {}) {
-    // 1. In-memory Deduplication Cache Check
-    const cacheKey = `${type}:${prompt.trim()}`;
+    // 1. In-memory Deduplication Cache Check (supports normalized options.cacheKey)
+    const cacheKey = options.cacheKey || `${type}:${prompt.trim()}`;
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return Promise.resolve(cached.result);
+    }
+
+    if (this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey);
     }
 
     const priorityMap = {
@@ -43,7 +49,7 @@ class AiQueue {
     };
     const priority = options.priority || priorityMap[type] || 5;
 
-    return new Promise((resolve, reject) => {
+    const promise = new Promise((resolve, reject) => {
       const task = {
         id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         type,
@@ -52,14 +58,17 @@ class AiQueue {
         executor,
         resolve: (result) => {
           this.cache.set(cacheKey, { result, expiresAt: Date.now() + this.cacheTtlMs });
-          // Prevent unbounded memory growth
-          if (this.cache.size > 200) {
+          if (this.cache.size > this.maxCacheEntries) {
             const firstKey = this.cache.keys().next().value;
             this.cache.delete(firstKey);
           }
+          this.inFlight.delete(cacheKey);
           resolve(result);
         },
-        reject,
+        reject: (err) => {
+          this.inFlight.delete(cacheKey);
+          reject(err);
+        },
         options
       };
 
@@ -67,6 +76,9 @@ class AiQueue {
       this.queue.sort((a, b) => a.priority - b.priority);
       this.processNext();
     });
+
+    this.inFlight.set(cacheKey, promise);
+    return promise;
   }
 
   /**
@@ -105,13 +117,14 @@ class AiQueue {
   clear() {
     this.queue = [];
     this.cache.clear();
+    this.inFlight.clear();
   }
 }
 
 class AiRuntime {
   constructor() {
     this.model = CONFIG.MODEL || "Gemini 3.8 Flash";
-    const defaultConcurrency = 1;
+    const defaultConcurrency = CONFIG.AI_MAX_CONCURRENCY || 3;
     const maxConcurrency = Math.max(1, Number(process.env.AI_MAX_CONCURRENCY) || defaultConcurrency);
     this.queue = new AiQueue(maxConcurrency);
   }
@@ -332,7 +345,7 @@ You are acting as an autonomous text classifier and lead reasoning specialist. D
 
       const startTime = Date.now();
       while (Date.now() - startTime < timeoutMs) {
-        await new Promise(r => setTimeout(r, 1000));
+        await new Promise(r => setTimeout(r, 350));
         const traj = await postRpc("GetCascadeTrajectory", { cascadeId });
         const steps = traj.trajectory?.steps || [];
         for (const s of steps) {
@@ -361,9 +374,9 @@ You are acting as an autonomous text classifier and lead reasoning specialist. D
    * Falls back to the existing local Antigravity language-server bridge only when
    * the CLI is unavailable or fails, never to an external API by default.
    */
-  async callAntigravity(prompt, timeoutMs = CONFIG.ANTIGRAVITY_TIMEOUT_MS) {
+  async callAntigravity(prompt, timeoutMs = CONFIG.ANTIGRAVITY_TIMEOUT_MS, effort = null) {
     try {
-      const raw = await callAntigravityCli(prompt, { timeoutMs, cwd: CONFIG.ROOT_DIR });
+      const raw = await callAntigravityCli(prompt, { timeoutMs, cwd: CONFIG.ROOT_DIR, effort });
       return this.cleanAndParseJson(raw);
     } catch (cliErr) {
       logger.warn("Antigravity CLI unavailable/failed; trying local Language Server bridge: " + cliErr.message);
@@ -434,17 +447,17 @@ You are acting as an autonomous text classifier and lead reasoning specialist. D
         const isOpenAiUsable = !this._openAiDisabledUntil || now >= this._openAiDisabledUntil;
 
         if (provider === "antigravity" || provider === "gemini") {
-          return await this.callAntigravity(prompt, timeoutMs);
+          return await this.callAntigravity(prompt, timeoutMs, options.effort);
         } else if ((provider === "openai" || provider === "freebuff" || provider === "deepseek" || provider === "custom") && isOpenAiUsable) {
           try {
             return await this.callOpenAiCompatible(prompt, timeoutMs);
           } catch (openAiErr) {
             this._openAiDisabledUntil = now + 15 * 60 * 1000;
             logger.warn(`OpenAI provider call failed (${openAiErr.message}). Routing to primary Antigravity Gemini 3.8 Flash...`);
-            return await this.callAntigravity(prompt, timeoutMs);
+            return await this.callAntigravity(prompt, timeoutMs, options.effort);
           }
         }
-        return await this.callAntigravity(prompt, timeoutMs);
+        return await this.callAntigravity(prompt, timeoutMs, options.effort);
       } catch (err) {
         lastError = err;
         if (!isRetryable(err) || attempt >= maxRetries) break;

@@ -22,6 +22,7 @@ class GlobalGuard {
       updatedAt: new Date().toISOString()
     };
     this.load();
+    this._safeCache = new Map();
   }
 
   load() {
@@ -54,6 +55,31 @@ class GlobalGuard {
       };
     }
 
+    const combinedText = [
+      snapshot?.url || "",
+      snapshot?.title || "",
+      String(snapshot?.bodyText || "").slice(0, 1500),
+      JSON.stringify(snapshot?.activeDialogs || [])
+    ].join(" ").toLowerCase();
+
+    const securityKeywords = [
+      "captcha", "recaptcha", "turnstile", "checkpoint",
+      "verify your identity", "phone verification", "suspicious login",
+      "unusual activity", "account suspended", "account restricted"
+    ];
+    const hasSecuritySignal = securityKeywords.some(k => combinedText.includes(k));
+    const urlKey = String(platform || "") + ":" + String(snapshot?.url || "").split("?")[0];
+    const cachedSafe = this._safeCache.get(urlKey);
+    if (!hasSecuritySignal && cachedSafe && cachedSafe > Date.now()) {
+      return {
+        safe: true,
+        state: "SAFE",
+        reason: "Cached safe state (no security signals)",
+        confidence: 0.95,
+        manualActionRequired: false
+      };
+    }
+
     const prompt = [
       "You are the security gate for a browser automation system.",
       "Inspect only the supplied live browser observation.",
@@ -61,7 +87,6 @@ class GlobalGuard {
       "SAFE, SECURITY_CHALLENGE, LOGIN_REQUIRED, UNKNOWN_SECURITY_STATE.",
       "Security challenge includes CAPTCHA, account checkpoint, identity verification,",
       "phone verification, suspicious-login review, bot detection, or any user-only gate.",
-      "Do not infer from CSS classes or hidden application state.",
       "Return strict JSON with state, reason, confidence, and manualActionRequired.",
       "",
       "PLATFORM: " + String(platform || ""),
@@ -69,9 +94,11 @@ class GlobalGuard {
       JSON.stringify({
         url: snapshot?.url,
         title: snapshot?.title,
-        bodyText: snapshot?.bodyText,
+        bodyText: String(snapshot?.bodyText || "").slice(0, 1500),
         dialogs: snapshot?.activeDialogs,
-        interactiveElements: snapshot?.interactiveElements
+        interactiveElements: (snapshot?.interactiveElements || []).slice(0, 30).map(e => ({
+          id: e.id, role: e.role, name: e.name, type: e.type
+        }))
       })
     ].join("\n");
 
@@ -80,7 +107,8 @@ class GlobalGuard {
       result = await this.aiRuntime.callAi(prompt, {
         taskType: "SECURITY_GUARD",
         priority: 0,
-        retries: 1
+        retries: 1,
+        effort: "low"
       });
     } catch (err) {
       result = {
@@ -94,7 +122,9 @@ class GlobalGuard {
     const state = String(result?.state || "UNKNOWN_SECURITY_STATE").toUpperCase();
     const safe = state === "SAFE";
 
-    if (!safe) {
+    if (safe) {
+      this._safeCache.set(urlKey, Date.now() + 180000);
+    } else {
       this.state = {
         mode: "PAUSED",
         reason: String(result?.reason || state),

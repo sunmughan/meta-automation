@@ -70,6 +70,9 @@ const PLATFORM_LIMITS = Object.freeze({
     dm:       { hour: 5,  day: 25  },
     publish:  { hour: 1,  day: 5   },
   },
+  whatsapp_link: {
+    share:    { hour: 2,  day: 8   },
+  },
 });
 
 /**
@@ -86,6 +89,7 @@ const MIN_ACTION_GAP_SECONDS = Object.freeze({
   publish: 3600,
   bid: 300,
   apply: 300,
+  whatsapp_link: 600,
 });
 
 /**
@@ -239,6 +243,62 @@ class AntiBan {
     this.cooldownUntil = Date.now() + 7 * 24 * 3600 * 1000;
     this.cooldownReason = `BLOCKED on ${platform}: ${details}. 7-day halt. Manual review required.`;
     logger.error(`[ANTI-BAN] BLOCKED: ${this.cooldownReason}`);
+  }
+
+  /**
+   * Checks whether sharing a WhatsApp (wa.me) link with a recipient is safe.
+   * Enforces cross-platform hourly/daily caps, minimum cooldown gap, and per-recipient
+   * deduplication to prevent Meta/WhatsApp spam flags and account bans.
+   */
+  canShareWhatsAppLink(recipientId, platform = "threads") {
+    const CONFIG = require("../../config");
+    const now = Date.now();
+    const hourCap = CONFIG.WHATSAPP_LINK_MAX_PER_HOUR || 2;
+    const dayCap = CONFIG.WHATSAPP_LINK_MAX_PER_DAY || 8;
+    const minGapMs = (CONFIG.WHATSAPP_LINK_MIN_GAP_SECONDS || 600) * 1000;
+
+    try {
+      const actions = stateStore.getActionsInWindow(null, 7 * 24 * 3600 * 1000) || [];
+      const waActions = actions.filter(a => String(a.type || "").toUpperCase() === "ANTIBAN_WHATSAPP_LINK");
+
+      const recipientKey = String(recipientId || "").trim().toLowerCase();
+      if (recipientKey && recipientKey !== "user") {
+        const alreadySent = waActions.some(a =>
+          String(a.username || a.targetId || "").trim().toLowerCase() === recipientKey
+        );
+        if (alreadySent) {
+          return { allowed: false, reason: `WhatsApp link already shared with @${recipientId} within 7 days.` };
+        }
+      }
+
+      const lastHour = waActions.filter(a => now - (a.timestamp || 0) < 3600 * 1000).length;
+      if (lastHour >= hourCap) {
+        return { allowed: false, reason: `WhatsApp link hourly cap reached (${lastHour}/${hourCap}).` };
+      }
+
+      const lastDay = waActions.filter(a => now - (a.timestamp || 0) < 24 * 3600 * 1000).length;
+      if (lastDay >= dayCap) {
+        return { allowed: false, reason: `WhatsApp link daily cap reached (${lastDay}/${dayCap}).` };
+      }
+
+      const latest = waActions.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+      if (latest && now - (latest.timestamp || 0) < minGapMs) {
+        const waitSec = Math.ceil((minGapMs - (now - latest.timestamp)) / 1000);
+        return { allowed: false, reason: `WhatsApp link cooldown active (${waitSec}s remaining).` };
+      }
+    } catch (_) {}
+
+    return { allowed: true };
+  }
+
+  /**
+   * Records a shared WhatsApp link for anti-ban rate limiting and per-recipient dedup.
+   */
+  recordWhatsAppLinkShared(recipientId, platform = "threads") {
+    this.record("WHATSAPP_LINK", String(recipientId || `wa_${Date.now()}`), {
+      platform,
+      username: recipientId || ""
+    });
   }
 
   /**

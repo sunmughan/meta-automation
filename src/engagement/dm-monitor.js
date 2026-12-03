@@ -10,6 +10,7 @@ const stateStore = require("../storage/state-store");
 const aiDecisionEngine = require("../ai/ai-decision-engine");
 const duplicateGuard = require("../safety/duplicate-guard");
 const rateLimiter = require("../safety/rate-limiter");
+const antiBan = require("../safety/anti-ban");
 const threadsDms = require("../platforms/threads/threads-dms");
 const instagramDms = require("../platforms/instagram/instagram-dms");
 const logger = require("../logging/logger");
@@ -194,6 +195,9 @@ class DmMonitor {
       stateStore.recordActionTransition("DM", dmTurnId, "RELEVANCE_VERIFIED", "SEND_ATTEMPTED");
       const sendRes = await threadsDms.sendDirectMessage(dmItem.threadId || dmItem.sender, decision.response_message);
       if (sendRes && sendRes.verified) {
+        if (/https?:\/\/(www\.)?(wa\.me|api\.whatsapp\.com|whatsapp\.com)\//i.test(decision.response_message || "")) {
+          antiBan.recordWhatsAppLinkShared(dmItem.sender, platform);
+        }
         stateStore.recordActionTransition("DM", dmTurnId, "SEND_ATTEMPTED", "SEND_VERIFIED");
         stateStore.recordHandledDm(dmTurnId, {
           username: dmItem.sender,
