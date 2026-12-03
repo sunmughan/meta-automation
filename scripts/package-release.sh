@@ -17,7 +17,7 @@ VERSION="$(node -p 'require("./package.json").version')"
 echo "==> Packaging version v${VERSION}..."
 
 # 1. Clean temporary, old release and runtime files
-rm -f threads-agent.pid ./*.log
+rm -f threads-agent.pid job-agent.pid agentic-social.pid autopilot-mode.json ./*.log
 rm -f "$RELEASE_DIR"/meta-automation-*.tgz "$RELEASE_DIR"/meta-automation-*.tar.gz "$RELEASE_DIR"/meta-automation-*.zip
 
 # 2. Build npm package
@@ -36,6 +36,9 @@ tar --exclude='./.git' \
     --exclude='./backups' \
     --exclude='./.env' \
     --exclude='./threads-agent.pid' \
+    --exclude='./job-agent.pid' \
+    --exclude='./agentic-social.pid' \
+    --exclude='./autopilot-mode.json' \
     --exclude='./threads-engagement-state.json.bak*' \
     -czf "$TEMP_TAR" .
 
@@ -56,6 +59,9 @@ zip -r "$TEMP_ZIP" . \
     -x "backups/*" \
     -x ".env" \
     -x "threads-agent.pid" \
+    -x "job-agent.pid" \
+    -x "agentic-social.pid" \
+    -x "autopilot-mode.json" \
     -x "*.bak*" > /dev/null
 
 cp "$TEMP_ZIP" "$RELEASE_DIR/meta-automation-windows-x64.zip"
@@ -68,7 +74,12 @@ cp "$ROOT_DIR/README.md" "$RELEASE_DIR/README.md"
 # 6. Generate fresh SHA256 checksums
 echo "==> Generating SHA256SUMS.txt..."
 cd "$RELEASE_DIR"
-sha256sum meta-automation-*.tgz meta-automation-*.tar.gz meta-automation-*.zip > SHA256SUMS.txt
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256sum meta-automation-*.tgz meta-automation-*.tar.gz meta-automation-*.zip > SHA256SUMS.txt
+else
+  # stock macOS has no sha256sum
+  shasum -a 256 meta-automation-*.tgz meta-automation-*.tar.gz meta-automation-*.zip > SHA256SUMS.txt
+fi
 
 echo "==> Release packaging complete:"
 cat SHA256SUMS.txt

@@ -56,6 +56,6 @@ if kill -0 "$AGENT_PID" 2>/dev/null; then
     echo "=================================================="
 else
     echo "❌ Failed to start agent. Check $LOG_FILE for details."
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$AGENT_DIR/autopilot-mode.json"
     exit 1
 fi

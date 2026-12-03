@@ -5,8 +5,6 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
 
-PID_FILE="$SCRIPT_DIR/threads-agent.pid"
-LOG_FILE="$SCRIPT_DIR/logs/daemon.log"
 mkdir -p "$SCRIPT_DIR/logs"
 
 echo "=================================================="
@@ -30,11 +28,17 @@ if [ "$BROWSER_HEADLESS" == "1" ] || [ "$BROWSER_HEADLESS" == "true" ]; then
     IS_HEADLESS=true
 fi
 
-if [ "$1" == "--restart" ] || [ "$1" == "-r" ]; then
+# --restart can sit anywhere in the args (e.g. after --mode=job), not just $1.
+WANTS_RESTART=false
+for arg in "$@"; do
+    if [ "$arg" == "--restart" ] || [ "$arg" == "-r" ]; then
+        WANTS_RESTART=true
+    fi
+done
+if [ "$WANTS_RESTART" = true ]; then
     echo "🔄 Stopping existing automation daemon before restart..."
     "$SCRIPT_DIR/stop-automation" >/dev/null 2>&1 || true
     sleep 1
-    shift
 fi
 
 # 1. Detect or initialize display
@@ -75,8 +79,25 @@ else
     fi
 fi
 
-# 2. Ensure chromium CDP is active on port 9222
-echo "[2/4] Verifying chromium CDP on port 9222..."
+# 2. Ensure chromium CDP is active (social :9222, job :9223)
+IS_JOB=false
+for arg in "$@"; do
+    if [ "$arg" == "--mode=job" ] || [ "$arg" == "--job" ] || [ "$arg" == "-j" ] || [ "$arg" == "job" ]; then
+        IS_JOB=true
+    fi
+done
+echo "[2/4] Verifying chromium CDP..."
+if [ "$IS_JOB" = true ]; then
+    if ! curl -s http://127.0.0.1:9223/json/version >/dev/null 2>&1; then
+        echo "🌐 Launching Termux chromium with remote debugging :9223..."
+        node "$SCRIPT_DIR/scripts/launch-job-browser.js" "$@"
+    fi
+    if curl -s http://127.0.0.1:9223/json/version >/dev/null 2>&1; then
+        echo "✅ Job browser CDP is active and ready on http://127.0.0.1:9223."
+    else
+        echo "⚠️  Job browser CDP could not be verified on :9223."
+    fi
+fi
 if ! curl -s http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
     echo "🌐 Launching Termux chromium with remote debugging :9222..."
     node "$SCRIPT_DIR/scripts/launch-browser-cdp.js" "$@"
@@ -95,8 +116,8 @@ if command -v agy >/dev/null 2>&1; then
     echo "✅ Antigravity CLI detected: $(command -v agy)"
     echo "   Antigravity is the PRIMARY agentic AI runtime."
 else
-    echo "❌ Antigravity CLI (agy) is not available in PATH."
-    echo "   Antigravity with active Gemini session is the required primary engine."
+    echo "⚠️  Antigravity CLI (agy) is not available in PATH."
+    echo "   Continuing with the local runtime. Antigravity with an active Gemini session is the recommended primary engine."
 fi
 
 # 4. Launch Autopilot Mode Selector (Social Autopilot vs Job Autopilot)

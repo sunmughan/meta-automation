@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+const fs = require("fs");
+const path = require("path");
 const { AgenticSocialRunner } = require("./src/social/agentic-social-runner");
 
 function args() {
@@ -18,6 +20,15 @@ function args() {
 }
 
 async function main() {
+  // Track this runner so stop-automation can find and stop it.
+  const pidFile = path.join(__dirname, "agentic-social.pid");
+  fs.writeFileSync(pidFile, String(process.pid), "utf8");
+  const cleanupPid = () => {
+    try { fs.rmSync(pidFile, { force: true }); } catch (_) {}
+  };
+  process.on("SIGINT", () => { cleanupPid(); process.exit(0); });
+  process.on("SIGTERM", () => { cleanupPid(); process.exit(0); });
+
   const options = args();
   const runner = new AgenticSocialRunner({
     maxIterations: Number(options.iterations || process.env.SOCIAL_AGENT_MAX_ITERATIONS || 8)
@@ -32,6 +43,7 @@ async function main() {
     intervalMs: Number(options.interval || 0) || undefined
   });
 
+  cleanupPid();
   console.log(JSON.stringify(results, null, 2));
 }
 

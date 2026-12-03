@@ -84,6 +84,29 @@ function runJobEngineAudit() {
     assert(String(CONFIG.JOB_BROWSER_USER_DATA_DIR).length > 0);
   });
 
+  test("job-agent.js has start and stop commands and a liveness-aware status", () => {
+    const code = fs.readFileSync(path.join(__dirname, "../job-agent.js"), "utf8");
+    assert(code.includes("command === \"start\""), "job-agent.js must handle a start command");
+    assert(code.includes("command === \"stop\""), "job-agent.js must handle a stop command");
+    assert(code.includes("autopilotMode"), "job status must report the autopilot mode");
+    assert(code.includes("jobWorker"), "job status must report worker liveness");
+    assert(code.includes("jobCdp"), "job status must report job CDP reachability");
+  });
+
+  test("threads-agent.js has start and stop commands and a liveness-aware status", () => {
+    const code = fs.readFileSync(path.join(__dirname, "../threads-agent.js"), "utf8");
+    assert(code.includes("case \"start\""), "threads-agent.js must handle a start command");
+    assert(code.includes("case \"stop\""), "threads-agent.js must handle a stop command");
+    assert(code.includes("Social Worker"), "threads status must report worker liveness");
+    assert(code.includes("Social CDP :9222"), "threads status must report CDP reachability");
+  });
+
+  test("stop-job-automation never kills a job-agent status/scan/auth invocation", () => {
+    const code = fs.readFileSync(path.join(__dirname, "../stop-job-automation"), "utf8");
+    assert(code.includes("node job-agent\\.js run"), "job stop must only match run invocations");
+    assert(!code.includes("node .*job-agent.js"), "job stop must not use the over-broad pkill pattern");
+  });
+
   console.log(`\nJob Engine Audit: ${passed} Passed, ${failed} Failed\n`);
   if (failed) throw new Error(`${failed} job engine audit test(s) failed`);
 }

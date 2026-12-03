@@ -330,7 +330,7 @@ npm install
 .\stop-automation.ps1
 ```
 
-*(Command Prompt `.bat` equivalents are also included: `start-automation.bat`, `stop-automation.bat`)*
+*(Command Prompt `.bat` equivalents are also included: `start-automation.bat`, `stop-automation.bat`, `status-automation.bat`, plus `start/stop/status-job-automation.bat` and `start/stop/status-threads.bat`)*
 
 ---
 

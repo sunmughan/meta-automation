@@ -36,6 +36,7 @@ stop_pid_file() {
 
 stop_pid_file "Social Automation" "$SCRIPT_DIR/threads-agent.pid"
 stop_pid_file "Job Revenue Engine" "$SCRIPT_DIR/job-agent.pid"
+stop_pid_file "Agentic Social Runner" "$SCRIPT_DIR/agentic-social.pid"
 
 PIDS="$(pgrep -f "node threads-agent\.js run" || true)"
 if [ -n "$PIDS" ]; then
@@ -49,6 +50,24 @@ fi
 PIDS="$(pgrep -f "node job-agent\.js run" || true)"
 if [ -n "$PIDS" ]; then
   echo "Stopping orphaned job worker(s): $PIDS"
+  kill -TERM $PIDS 2>/dev/null || true
+  sleep 1
+  kill -9 $PIDS 2>/dev/null || true
+  STOPPED=true
+fi
+
+PIDS="$(pgrep -f "node threads-agent\.js master" || true)"
+if [ -n "$PIDS" ]; then
+  echo "Stopping orphaned master orchestrator(s): $PIDS"
+  kill -TERM $PIDS 2>/dev/null || true
+  sleep 1
+  kill -9 $PIDS 2>/dev/null || true
+  STOPPED=true
+fi
+
+PIDS="$(pgrep -f "node agentic-social\.js" || true)"
+if [ -n "$PIDS" ]; then
+  echo "Stopping orphaned agentic social runner(s): $PIDS"
   kill -TERM $PIDS 2>/dev/null || true
   sleep 1
   kill -9 $PIDS 2>/dev/null || true

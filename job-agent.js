@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const fs = require("fs");
 const { spawnSync } = require("child_process");
 const CONFIG = require("./config");
 const aiRuntime = require("./src/ai/ai-runtime");
@@ -11,6 +12,8 @@ const { discoverOnPlatform } = require("./src/jobs/discovery/opportunity-engine"
 const { applyToOpportunity } = require("./src/jobs/application/application-engine");
 const jobState = require("./src/jobs/storage/job-state-store");
 const logger = require("./src/logging/logger");
+const autopilotManager = require("./src/core/autopilot-manager");
+const { isCdpActive } = require("./scripts/launch-browser-cdp");
 
 async function ensureJobBrowser() {
   const result = spawnSync(process.execPath, ["scripts/launch-job-browser.js"], {
@@ -168,9 +171,16 @@ async function scanAndApply() {
   return report;
 }
 
-function printStatus() {
+async function printStatus() {
+  const active = autopilotManager.getActiveMode();
+  const jobPid = autopilotManager.readPid(autopilotManager.PID_FILES.job);
+  const jobAlive = jobPid && autopilotManager.isProcessAlive(jobPid);
+  const jobCdpPort = (await isCdpActive(9223)) ? 9223 : ((await isCdpActive(9222)) ? 9222 : null);
   console.log(JSON.stringify({
     enabled: CONFIG.JOB_AUTOMATION_ENABLED,
+    autopilotMode: active.mode || "none",
+    jobWorker: jobAlive ? { running: true, pid: jobPid } : { running: false, pid: jobPid },
+    jobCdp: jobCdpPort ? { active: true, port: jobCdpPort } : { active: false, port: 9223 },
     googleAccountEmail: CONFIG.GOOGLE_ACCOUNT_EMAIL,
     remoteOnly: CONFIG.JOB_REMOTE_ONLY,
     projectOnly: CONFIG.JOB_PROJECT_ONLY,
@@ -184,7 +194,7 @@ function printStatus() {
 async function main() {
   const command = process.argv[2] || "run";
 
-  if (command !== "status" && !CONFIG.JOB_AUTOMATION_ENABLED) {
+  if (command !== "status" && command !== "stop" && !CONFIG.JOB_AUTOMATION_ENABLED) {
     throw new Error("JOB_AUTOMATION_ENABLED is false");
   }
 
@@ -214,6 +224,17 @@ async function main() {
   }
 
   if (command === "run") {
+    // Track this worker so status/stop see it (foreground and detached alike).
+    const pidFile = autopilotManager.PID_FILES.job;
+    fs.writeFileSync(pidFile, String(process.pid), "utf8");
+    const cleanupPid = () => {
+      try {
+        if (autopilotManager.readPid(pidFile) === process.pid) fs.rmSync(pidFile, { force: true });
+      } catch (_) {}
+    };
+    process.on("SIGINT", () => { cleanupPid(); process.exit(0); });
+    process.on("SIGTERM", () => { cleanupPid(); process.exit(0); });
+
     await setupAuthAndProfiles();
     while (true) {
       const cycle = await scanAndApply();
@@ -225,8 +246,19 @@ async function main() {
     }
   }
 
+  if (command === "start") {
+    await autopilotManager.launchJobAutopilot({ foreground: false });
+    return;
+  }
+
+  if (command === "stop") {
+    const stopped = autopilotManager.stopMode("job");
+    console.log(stopped ? "Job Autopilot stopped." : "Job Autopilot is not running.");
+    return;
+  }
+
   if (command === "status") {
-    printStatus();
+    await printStatus();
     return;
   }
 

@@ -33,6 +33,7 @@ $workers = @(
 
 foreach ($w in $workers) {
     $isRunning = $false
+    $stalePid = $false
     if (Test-Path $w.File) {
         $workerPid = (Get-Content $w.File -ErrorAction SilentlyContinue | Select-Object -First 1)
         if ($workerPid) {
@@ -41,24 +42,39 @@ foreach ($w in $workers) {
                 $isRunning = $true
                 $wsMb = [math]::Round($proc.WorkingSet64 / 1MB, 2)
                 Write-Host "🟢 $($w.Name) : RUNNING (PID: $workerPid, Memory: ${wsMb}MB)" -ForegroundColor Green
+            } else {
+                $stalePid = $true
             }
+        } else {
+            $stalePid = $true
         }
     }
-    if (-not $isRunning) {
+    if ($stalePid) {
+        Remove-Item $w.File -Force -ErrorAction SilentlyContinue
+        Write-Host "⚪ $($w.Name) : NOT RUNNING (stale pid file removed)" -ForegroundColor Gray
+    } elseif (-not $isRunning) {
         Write-Host "⚪ $($w.Name) : NOT RUNNING" -ForegroundColor Gray
     }
 }
 
-# Check CDP ports (:9222 Social, :9223 Job)
-$socialCdp = Test-NetConnection -ComputerName 127.0.0.1 -Port 9222 -WarningAction SilentlyContinue
-if ($socialCdp.TcpTestSucceeded) {
+# Check CDP ports (:9222 Social, :9223 Job) via the real /json/version endpoint,
+# not a bare TCP probe: any listener on the port would pass a TCP check.
+function Test-CdpPort($port) {
+    try {
+        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$port/json/version" -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+        return $r.StatusCode -eq 200
+    } catch {
+        return $false
+    }
+}
+
+if (Test-CdpPort 9222) {
     Write-Host "🟢 Social Browser CDP : ACTIVE (http://127.0.0.1:9222)" -ForegroundColor Green
 } else {
     Write-Host "🔴 Social Browser CDP : OFFLINE (port 9222)" -ForegroundColor Red
 }
 
-$jobCdp = Test-NetConnection -ComputerName 127.0.0.1 -Port 9223 -WarningAction SilentlyContinue
-if ($jobCdp.TcpTestSucceeded) {
+if (Test-CdpPort 9223) {
     Write-Host "🟢 Job Browser CDP    : ACTIVE (http://127.0.0.1:9223)" -ForegroundColor Green
 } else {
     Write-Host "🔴 Job Browser CDP    : OFFLINE (port 9223)" -ForegroundColor Red
@@ -66,6 +82,7 @@ if ($jobCdp.TcpTestSucceeded) {
 
 # Print CLI Status summary
 & node threads-agent.js status
+& node job-agent.js status
 
 if (Test-Path $logFile) {
     Write-Host ""
@@ -74,4 +91,14 @@ if (Test-Path $logFile) {
     Get-Content $logFile -Tail 10
     Write-Host "--------------------------------------------------" -ForegroundColor Gray
     Write-Host "To stream live logs: Get-Content -Wait $logFile" -ForegroundColor Yellow
+}
+
+$jobLogFile = "$scriptDir\logs\job-daemon.log"
+if (Test-Path $jobLogFile) {
+    Write-Host ""
+    Write-Host "Recent Job Activity (last 10 lines):" -ForegroundColor Cyan
+    Write-Host "--------------------------------------------------" -ForegroundColor Gray
+    Get-Content $jobLogFile -Tail 10
+    Write-Host "--------------------------------------------------" -ForegroundColor Gray
+    Write-Host "To stream live logs: Get-Content -Wait $jobLogFile" -ForegroundColor Yellow
 }

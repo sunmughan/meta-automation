@@ -10,6 +10,8 @@
  *   node threads-agent.js replies   - Process incoming comment replies
  *   node threads-agent.js dms       - Process incoming Direct Messages
  *   node threads-agent.js run       - Continuous autonomous / approval orchestrator loop
+ *   node threads-agent.js start     - Start the Social Autopilot worker (detached)
+ *   node threads-agent.js stop      - Stop the Social Autopilot worker
  *   node threads-agent.js status    - Display comprehensive system, rate-limit & engagement report\n *   node threads-agent.js health    - Verify live browser tabs and action telemetry
  *   node threads-agent.js test      - Run automated diagnostic test suite
  */
@@ -47,6 +49,8 @@ const { checkFacebookNotifications, checkFacebookMessages } = require("./src/pla
 const logger = require("./src/logging/logger");
 const featureHealth = require("./src/agent/feature-health");
 const telemetry = require("./src/telemetry/action-telemetry");
+const autopilotManager = require("./src/core/autopilot-manager");
+const { isCdpActive } = require("./scripts/launch-browser-cdp");
 
 async function commandAuth() {
   const argTarget = (process.argv[3] || "").toLowerCase();
@@ -504,6 +508,14 @@ async function commandStatus() {
   console.log("\n==============================================");
   console.log("    THREADS + INSTAGRAM AGENT STATUS");
   console.log("==============================================");
+  const active = autopilotManager.getActiveMode();
+  const socialPid = autopilotManager.readPid(autopilotManager.PID_FILES.social);
+  const socialAlive = socialPid && autopilotManager.isProcessAlive(socialPid);
+  console.log(`Autopilot:`);
+  console.log(`  Active Mode      : ${active.mode ? `${active.name}${active.pid ? ` (PID ${active.pid})` : ""}` : "NONE (IDLE)"}`);
+  console.log(`  Social Worker    : ${socialAlive ? `RUNNING (PID ${socialPid})` : "NOT RUNNING"}`);
+  console.log(`  Social CDP :9222 : ${(await isCdpActive(9222)) ? "ACTIVE" : "OFFLINE"}`);
+  console.log(`  Job CDP :9223    : ${(await isCdpActive(9223)) ? "ACTIVE" : "OFFLINE"}`);
   console.log(`Configuration:`);
   console.log(`  Operational Mode : DRY_RUN=${CONFIG.DRY_RUN}, APPROVAL_MODE=${CONFIG.APPROVAL_MODE}`);
   console.log(`  Live Posting     : ${CONFIG.POSTING_ENABLED ? "ENABLED" : "DISABLED (Safety Locked)"}`);
@@ -837,6 +849,17 @@ async function runFacebookCycle(cycle) {
 }
 
 async function commandRun() {
+  // Track this worker so status/stop see it (foreground and detached alike).
+  const pidFile = autopilotManager.PID_FILES.social;
+  fs.writeFileSync(pidFile, String(process.pid), "utf8");
+  const cleanupPid = () => {
+    try {
+      if (autopilotManager.readPid(pidFile) === process.pid) fs.rmSync(pidFile, { force: true });
+    } catch (_) {}
+  };
+  process.on("SIGINT", () => { cleanupPid(); process.exit(0); });
+  process.on("SIGTERM", () => { cleanupPid(); process.exit(0); });
+
   const executionMode = getExecutionMode();
   const isConcurrent = executionMode === "concurrent" || executionMode === "parallel";
 
@@ -1245,6 +1268,16 @@ async function main() {
     case "status":
       process.exit(await commandStatus());
       break;
+    case "start":
+      await autopilotManager.launchSocialAutopilot({ foreground: false });
+      process.exit(0);
+      break;
+    case "stop": {
+      const stopped = autopilotManager.stopMode("social");
+      console.log(stopped ? "Social Autopilot stopped." : "Social Autopilot is not running.");
+      process.exit(0);
+      break;
+    }
     case "health":
       process.exit(await commandHealth());
       break;
@@ -1275,7 +1308,7 @@ async function main() {
       break;
     default:
       console.log(`Unknown command: ${cmd}`);
-      console.log("Available: onboard, configure, auth, scan, analyze, approve, replies, dms, post, status, health, accept, test, run, master");
+      console.log("Available: onboard, configure, auth, scan, analyze, approve, replies, dms, post, status, start, stop, health, accept, test, run, master");
       process.exit(1);
   }
 }

@@ -19,14 +19,14 @@ if [ -f "$PID_FILE" ]; then
         echo "✅ Threads Agent stopped successfully."
         exit 0
     fi
-    rm -f "$PID_FILE"
+    rm -f "$PID_FILE" "$AGENT_DIR/autopilot-mode.json"
 fi
 
-# Fallback check via pgrep
-PIDS=$(pgrep -f "node threads-agent\.js" | grep -v "$$")
+# Fallback check via pgrep (worker invocations only, never status/scan/auth)
+PIDS=$(pgrep -f "node threads-agent\.js (run|master)" | grep -v "$$")
 if [ -n "$PIDS" ]; then
     echo "Found running instances: $PIDS. Stopping..."
-    pkill -f "node threads-agent\.js"
+    pkill -f "node threads-agent\.js (run|master)"
     rm -f "$AGENT_DIR/autopilot-mode.json"
     echo "✅ Stopped."
 else

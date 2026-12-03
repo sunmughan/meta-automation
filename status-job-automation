@@ -1,4 +1,36 @@
 #!/usr/bin/env bash
+# status-job-automation
+# Full status for the Job Autopilot (Freelancer.com revenue engine).
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
+
+echo "=================================================="
+echo "  META AUTOMATION — JOB AUTOPILOT STATUS"
+echo "=================================================="
+
+if [ -f "$SCRIPT_DIR/job-agent.pid" ]; then
+  JOB_PID="$(cat "$SCRIPT_DIR/job-agent.pid" 2>/dev/null || true)"
+  if [ -n "$JOB_PID" ] && kill -0 "$JOB_PID" 2>/dev/null; then
+    echo "  Job Worker : RUNNING (PID $JOB_PID)"
+  else
+    echo "  Job Worker : NOT RUNNING (stale pid file removed)"
+    rm -f "$SCRIPT_DIR/job-agent.pid"
+  fi
+else
+  echo "  Job Worker : NOT RUNNING"
+fi
+
+if curl -sf http://127.0.0.1:9223/json/version >/dev/null 2>&1; then
+  echo "  Job CDP :9223 : ACTIVE"
+elif curl -sf http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
+  echo "  Job CDP :9223 : OFFLINE (job browser sharing social CDP :9222)"
+else
+  echo "  Job CDP :9223 : OFFLINE"
+fi
+
 node job-agent.js status
+
+if [ -f "$SCRIPT_DIR/logs/job-daemon.log" ]; then
+  echo "--- logs/job-daemon.log (last 10 lines) ---"
+  tail -n 10 "$SCRIPT_DIR/logs/job-daemon.log"
+fi

@@ -103,8 +103,22 @@ async function runCrossPlatformAudit() {
   const winRunners = [
     "start-automation.ps1",
     "start-automation.bat",
-    "status-automation.ps1",
     "stop-automation.ps1",
+    "stop-automation.bat",
+    "status-automation.ps1",
+    "status-automation.bat",
+    "start-job-automation.ps1",
+    "start-job-automation.bat",
+    "stop-job-automation.ps1",
+    "stop-job-automation.bat",
+    "status-job-automation.ps1",
+    "status-job-automation.bat",
+    "start-threads.ps1",
+    "start-threads.bat",
+    "stop-threads.ps1",
+    "stop-threads.bat",
+    "status-threads.ps1",
+    "status-threads.bat",
     "scripts/launch-brave-cdp.ps1",
     "scripts/launch-brave-cdp.bat"
   ];

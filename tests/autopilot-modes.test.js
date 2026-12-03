@@ -57,6 +57,32 @@ function runAutopilotModesAudit() {
     assert(all.filter(p => p.id !== "freelancer").every(p => p.enabled === false));
   });
 
+  test("Conflict result always carries a pid", () => {
+    const manager = require("../src/core/autopilot-manager");
+    const socialPidFile = manager.PID_FILES.social;
+    const jobPidFile = manager.PID_FILES.job;
+    const savedSocial = fs.existsSync(socialPidFile) ? fs.readFileSync(socialPidFile, "utf8") : null;
+    const savedJob = fs.existsSync(jobPidFile) ? fs.readFileSync(jobPidFile, "utf8") : null;
+    try {
+      fs.writeFileSync(socialPidFile, String(process.pid), "utf8");
+      fs.writeFileSync(jobPidFile, String(process.pid), "utf8");
+      const active = manager.getActiveMode();
+      assert.strictEqual(active.mode, "conflict");
+      assert.strictEqual(active.pid, process.pid);
+    } finally {
+      if (savedSocial === null) fs.rmSync(socialPidFile, { force: true });
+      else fs.writeFileSync(socialPidFile, savedSocial, "utf8");
+      if (savedJob === null) fs.rmSync(jobPidFile, { force: true });
+      else fs.writeFileSync(jobPidFile, savedJob, "utf8");
+    }
+  });
+
+  test("Job Autopilot uses the dedicated :9223 browser, not the social :9222", () => {
+    const code = fs.readFileSync(path.join(__dirname, "../src/core/autopilot-manager.js"), "utf8");
+    assert(code.includes("launch-job-browser.js"), "job launch must start the dedicated job browser");
+    assert(code.includes("new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223"), "job CDP port must come from the :9223 job config");
+  });
+
   test("desktop-runner.js implements interactive mode prompt and mutual exclusivity", () => {
     const code = fs.readFileSync(path.join(__dirname, "../scripts/desktop-runner.js"), "utf8");
     assert(code.includes("promptModeSelection"), "desktop-runner must call promptModeSelection");

@@ -33,6 +33,19 @@ test("Two isolated CDP planes are wired", () => {
   assert(code.includes("job-agent.js"));
 });
 
+test("desktop-runner handles status and stop without launching an autopilot", () => {
+  const code = fs.readFileSync(path.join(root, "scripts", "desktop-runner.js"), "utf8");
+  assert(code.includes("stopAllModes"), "desktop-runner must stop via stopAllModes");
+  assert(code.includes("args.includes(\"status\")"), "desktop-runner must handle a status command");
+  assert(code.includes("args.includes(\"stop\")"), "desktop-runner must handle a stop command");
+});
+
+test("Foreground workers are pid-tracked so status and stop can see them", () => {
+  const manager = fs.readFileSync(path.join(root, "src", "core", "autopilot-manager.js"), "utf8");
+  assert(manager.includes("writeFileSync(pidFile, String(child.pid)"), "startWorker must write the pid file in foreground mode too");
+  assert(manager.includes("started: false"), "startWorker must refuse a second worker of the same mode");
+});
+
 test("Desktop split defaults to 50 percent and remains configurable", () => {
   const config = fs.readFileSync(path.join(root, "config", "index.js"), "utf8");
   const env = fs.readFileSync(path.join(root, ".env.example"), "utf8");

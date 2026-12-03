@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const readline = require("readline");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const CONFIG = require("../../config");
 const { launchBrowser, isCdpActive } = require("../../scripts/launch-browser-cdp");
 
@@ -79,7 +79,7 @@ function getActiveMode() {
     return { mode: MODES.JOB, name: "Job Autopilot", pid: jobPid };
   }
   if (socialAlive && jobAlive) {
-    return { mode: "conflict", name: "Conflicting (Both Running)", socialPid, jobPid };
+    return { mode: "conflict", name: "Conflicting (Both Running)", pid: socialPid, socialPid, jobPid };
   }
 
   return { mode: null, name: "None (Idle)", pid: null };
@@ -95,6 +95,28 @@ function recordActiveMode(mode) {
   } catch (_) {}
 }
 
+function readRecordedMode() {
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, "utf8")).activeMode || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function clearRecordedMode(mode) {
+  if (readRecordedMode() === mode) recordActiveMode(null);
+}
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch (_) {
+    // shortcut: Atomics.wait unavailable here, fall back to a short spin; upgrade if stopMode ever becomes async
+    const end = Date.now() + ms;
+    while (Date.now() < end) { /* noop */ }
+  }
+}
+
 function stopMode(mode) {
   const file = PID_FILES[mode];
   if (!file) return false;
@@ -108,19 +130,22 @@ function stopMode(mode) {
       process.kill(pid, "SIGTERM");
     } catch (_) {}
 
-    // Give it a moment to terminate gracefully
-    const start = Date.now();
-    while (Date.now() - start < 1500) {
-      if (!isProcessAlive(pid)) break;
-    }
+    // Give it a moment to terminate gracefully (sleep, don't spin)
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline && isProcessAlive(pid)) sleepSync(100);
 
     if (isProcessAlive(pid)) {
       try { process.kill(pid, "SIGKILL"); } catch (_) {}
+      const killDeadline = Date.now() + 1000;
+      while (Date.now() < killDeadline && isProcessAlive(pid)) sleepSync(100);
     }
-    stopped = true;
+    stopped = !isProcessAlive(pid);
+  } else if (pid) {
+    stopped = true; // stale pid file only; nothing was alive
   }
 
   try { fs.rmSync(file, { force: true }); } catch (_) {}
+  if (stopped) clearRecordedMode(mode);
   return stopped;
 }
 
@@ -290,6 +315,11 @@ async function enforceFreelancerOnlyBrowser(cdpPort = 9222) {
  */
 function startWorker({ name, entryFile, args = ["run"], pidFile, logFile, foreground, extraEnv = {} }) {
   clearStalePid(pidFile);
+  const existingPid = readPid(pidFile);
+  if (existingPid && isProcessAlive(existingPid)) {
+    console.log(`ℹ️ ${name} is already running (PID ${existingPid}).`);
+    return { started: false, pid: existingPid, child: null };
+  }
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
 
   const output = fs.openSync(logFile, "a");
@@ -301,9 +331,16 @@ function startWorker({ name, entryFile, args = ["run"], pidFile, logFile, foregr
     env: { ...process.env, ...extraEnv }
   });
 
+  // Always track the worker PID so status/stop see foreground runs too.
+  fs.writeFileSync(pidFile, String(child.pid), "utf8");
+  child.on("exit", () => {
+    try {
+      if (readPid(pidFile) === child.pid) fs.rmSync(pidFile, { force: true });
+    } catch (_) {}
+  });
+
   if (!foreground) {
     child.unref();
-    fs.writeFileSync(pidFile, String(child.pid), "utf8");
   }
 
   console.log(`🚀 ${name} started (PID ${child.pid}).`);
@@ -319,7 +356,7 @@ async function launchSocialAutopilot({ foreground = false } = {}) {
   console.log("==================================================");
 
   // Stop Job Autopilot if running
-  stopMode(MODES.JOB);
+  stopInactiveModes(MODES.SOCIAL);
 
   // Ensure Social Browser (CDP 9222)
   if (!await isCdpActive(9222)) {
@@ -351,16 +388,19 @@ async function launchJobAutopilot({ foreground = false } = {}) {
   console.log("==================================================");
 
   // Stop Social Autopilot if running
-  stopMode(MODES.SOCIAL);
+  stopInactiveModes(MODES.JOB);
 
-  // Ensure Browser is active (CDP 9222 on Termux/Desktop)
-  let cdpPort = 9222;
-  if (!await isCdpActive(cdpPort)) {
-    console.log(`🌐 Launching Browser for Job Autopilot (CDP :${cdpPort})...`);
-    await launchBrowser();
-  } else {
-    console.log(`✅ Browser CDP :${cdpPort} is active.`);
-  }
+  // Ensure the dedicated job browser is active (CDP :9223 by default, :9222 fallback).
+  // Never force the job worker onto the social browser port: freelancer-only
+  // enforcement must not close the social browser's tabs.
+  const jobBrowser = spawnSync(process.execPath, ["scripts/launch-job-browser.js"], {
+    cwd: ROOT,
+    stdio: "inherit"
+  });
+  if (jobBrowser.status !== 0) throw new Error("Dedicated job browser could not be started.");
+  const configuredPort = Number(new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223);
+  const cdpPort = (await isCdpActive(configuredPort)) ? configuredPort : 9222;
+  console.log(`✅ Job browser CDP active on :${cdpPort}.`);
 
   // Enforce ONLY Freelancer.com tabs
   await enforceFreelancerOnlyBrowser(cdpPort);

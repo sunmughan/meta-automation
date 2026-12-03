@@ -297,11 +297,12 @@ class AntiBan {
    * Records a shared WhatsApp link for anti-ban rate limiting and per-recipient dedup.
    */
   recordWhatsAppLinkShared(recipientId, platform = "threads") {
+    // recordAction(type, targetId, details): targetId is the recipient, not the platform.
+    const recipient = String(recipientId || `wa_${Date.now()}`);
     stateStore.recordAction(
       "ANTIBAN_WHATSAPP_LINK",
-      platform,
-      String(recipientId || `wa_${Date.now()}`),
-      { action: "whatsapp_link", username: recipientId || "" }
+      recipient,
+      { platform, action: "whatsapp_link", username: recipient }
     );
   }
 

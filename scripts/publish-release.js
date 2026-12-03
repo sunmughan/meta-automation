@@ -21,7 +21,7 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 
   console.log(`==> Publishing via GitHub REST API with GITHUB_TOKEN...`);
   const repo = "sunmughan/meta-automation";
-  const title = `${tag} - WhatsApp Anti-Ban Protection, Token & Speed Optimization, and Cross-Platform Fixes`;
+  const title = `${tag} - Complete Start/Stop/Status on Windows, Linux, macOS and Android`;
 
   // 1. Check if release already exists
   const checkRes = await fetch(`https://api.github.com/repos/${repo}/releases/tags/${tag}`, {
@@ -143,22 +143,40 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 
     const releaseNotes = `## What's New in ${tag}
 
-### 🛡️ WhatsApp Anti-Ban Protection & Link Safety
-- **Opt-In Gating & Public Link Stripping**: \`sanitizeCommentForPlatform\` now strips raw \`wa.me\` and \`whatsapp.com\` links from public comments/replies by default, preventing cross-platform spam flags.
-- **Per-Recipient Deduplication & Rate Caps**: Added \`antiBan.canShareWhatsAppLink()\` and \`recordWhatsAppLinkShared()\` enforcing hourly/daily caps (\`WHATSAPP_LINK_MAX_PER_HOUR=2\`, \`WHATSAPP_LINK_MAX_PER_DAY=8\`), a 10-minute cooldown gap, and 7-day per-recipient deduplication.
-- **Safe Fallback Routing**: Non-opt-in or rate-limited DM inquiries automatically route to the company website or configured \`WHATSAPP_FALLBACK_BOOKING_URL\` instead of exposing raw WhatsApp links.
+Complete start/stop/status on Windows, Linux, macOS and Android Termux.
+Every launcher, script and CLI in this release was read file by file.
 
-### ⚡ Heavy Token Reduction & Throughput Optimization
-- **Zero-Token Local Pre-Filter**: Added \`prefilterObviousNoise()\` in \`AiDecisionEngine\` to discard spam, memes, job-seekers, salaried recruitment, out-of-scope posts, and community polls before invoking the LLM.
-- **Normalized AI Caching & In-Flight Deduplication**: Upgraded \`AiQueue\` with normalized content \`cacheKey\` support, in-flight request deduplication, 10-minute TTL (\`AI_CACHE_TTL_MS\`), and a 500-entry cache cap.
-- **Slim Live DOM Snapshots**: Reduced \`UniversalBrowserAgent\` snapshot caps (\`maxInteractive: 100\`, \`maxCards: 10\`) and field lengths by ~75–80%, and added deterministic security/transition checks in \`GlobalGuard\` and \`AgenticSocialRunner\`.
-- **Faster AI Execution**: Raised default \`AiQueue\` concurrency to \`3\`, routed lightweight classification/guard/verification tasks to \`Low\` reasoning effort, reduced local RPC polling from \`1000ms\` to \`350ms\`, and parallelized post qualification in \`commandAnalyze\`.
+### Fixed
 
-### 🖥️ Cross-Platform (Linux, macOS, Windows, Android Termux) Fixes
-- **Portable Bash Shebangs & Permissions**: Replaced hardcoded Termux shebangs with \`#!/usr/bin/env bash\` across all root launcher/status/stop scripts and marked \`install-linux.sh\` and \`install-macos.sh\` executable.
-- **Job & Agent Script Alignment**: Fixed escaped \`BASH_SOURCE[0]\` path bugs in \`status-job-automation\` and \`stop-job-automation\`, and synced \`scripts/start-agent.sh\` / \`scripts/stop-agent.sh\` with \`autopilot-mode.json\` mutual exclusivity.
-- **Windows PowerShell Fixes**: Fixed read-only \`$pid\` variable error in \`stop-automation.ps1\`, added \`autopilot-mode.json\` cleanup, and updated \`status-automation.ps1\` to report both Social (\`:9222\`) and Job (\`:9223\`) autopilots.
-- **24/7 Installer Test Reliability**: Added \`ANTIBAN_IGNORE_WINDOW=true\` in \`tests/suite.js\` so \`npm test\` and all OS installers pass at any hour.
+- \`src/safety/anti-ban.js\`: \`recordWhatsAppLinkShared\` passed the platform as the target id, so per-recipient 7-day deduplication never matched and the username was never stored. It now records the recipient as the target id with platform, action and username in the details. This fixes the two failing tests 72 and 81.
+- \`src/core/autopilot-manager.js\`: \`launchJobAutopilot\` now starts the dedicated job browser on CDP :9223 (via \`scripts/launch-job-browser.js\`) and enforces freelancer-only tabs on the effective job port (:9223, :9222 fallback), instead of forcing the job worker onto the social browser port :9222. \`startWorker\` refuses a second worker of the same mode instead of orphaning the live one, and writes the PID file for foreground runs too. \`stopMode\` no longer busy-spins (it sleeps), re-checks liveness after SIGKILL, returns whether the process is actually dead, and clears \`autopilot-mode.json\` when the stopped mode was the recorded one. \`getActiveMode\` conflict result now carries a \`pid\` field. Launch functions use \`stopInactiveModes\` instead of duplicating mutual-exclusion inline.
+- \`scripts/desktop-runner.js\`: \`status\` and \`stop\` are real commands now (previously they fell through to the mode prompt and started an autopilot). Foreground mode forwards SIGINT/SIGTERM to the worker and cleans up; detached mode prints the worker PID.
+- \`threads-agent.js\`: new \`start\` and \`stop\` commands; \`status\` now shows autopilot mode, social worker liveness, and CDP :9222/:9223; \`run\` writes \`threads-agent.pid\` and removes it on exit and on signals.
+- \`job-agent.js\`: new \`start\` and \`stop\` commands (\`stop\` works even when the engine is disabled); \`status\` now shows autopilot mode, job worker liveness, and job CDP reachability; \`run\` writes \`job-agent.pid\` and removes it on exit and on signals.
+- \`agentic-social.js\`: writes \`agentic-social.pid\` and removes it on exit and on signals.
+- \`stop-job-automation\`: pkill narrowed to \`node job-agent.js run\` (no longer kills a concurrent status/scan/auth); \`autopilot-mode.json\` is kept when Social is still running; prints "not running" instead of false success; TERM is followed by a liveness re-check before KILL.
+- \`status-job-automation\`: full status now (worker PID/liveness, CDP :9223 with a :9222 fallback note, \`job-agent.js status\`, job log tail) instead of a single line.
+- \`scripts/stop-agent.sh\` and \`scripts/start-agent.sh\`: the stale-pid branch and the start-failure path now also remove \`autopilot-mode.json\`.
+- \`scripts/stop-agent.sh\`: the orphan fallback is narrowed to \`run|master\` invocations (no longer kills a concurrent status).
+- \`stop-automation\`: now also stops \`threads-agent.js master\` orphans and \`agentic-social.js\` runners (PID file plus orphan sweep).
+- \`start-threads\`: Termux branch added (routes through \`start-termux\` for wake lock, display and CDP setup).
+- \`start-termux\`: \`--restart\` is detected anywhere in the args (was only \`$1\`); job mode now verifies and launches the job browser CDP :9223; removed the unused \`PID_FILE\`/\`LOG_FILE\` variables; the Antigravity missing message no longer claims it is required while continuing anyway.
+- \`status-automation.ps1\`: now runs \`job-agent.js status\` and tails \`logs/job-daemon.log\`; stale PID files are cleaned; CDP checks hit the real \`/json/version\` endpoint instead of a bare TCP probe.
+- \`stop-automation.ps1\`: prints "not running" when nothing was running instead of false success; also stops the Agentic Social Runner.
+- \`scripts/package-release.sh\`: release bundles no longer ship a stale \`job-agent.pid\`, \`agentic-social.pid\` or \`autopilot-mode.json\`; the checksum step uses \`shasum -a 256\` on macOS where \`sha256sum\` does not exist.
+
+### Added (Windows)
+
+- 12 new launchers: \`stop-automation.bat\`, \`status-automation.bat\`, \`stop-job-automation.ps1\` and \`.bat\`, \`status-job-automation.ps1\` and \`.bat\`, \`start-threads.ps1\` and \`.bat\`, \`stop-threads.ps1\` and \`.bat\`, \`status-threads.ps1\` and \`.bat\`. Windows now has start, stop and status for the combined engine, the job engine, and the threads agent.
+
+### Tests
+
+- \`tests/suite.js\`: 83 passed, 0 failed (tests 72 and 81 fixed by the anti-ban fix above).
+- \`tests/cross-platform-audit.js\`: 34 passed, 0 failed (all 18 Windows launchers now asserted present).
+- \`tests/job-engine-audit.js\`: 10 passed, 0 failed.
+- \`tests/desktop-runner.test.js\`: PASS.
+- \`tests/autopilot-modes.test.js\`: 8 passed, 0 failed.
+- Full \`npm test\`: exit 0, zero failures in every suite.
 
 ---
 
@@ -166,6 +184,7 @@ async function publishViaGitHubApi(tag, releaseNotes, version) {
 \`\`\`
 ${checksumsContent}
 \`\`\``;
+
 
     // Try API publication first if token available
     const apiSuccess = await publishViaGitHubApi(tag, releaseNotes, version);
@@ -221,7 +240,7 @@ ${checksumsContent}
         el.dispatchEvent(new Event("input", { bubbles: true }));
         el.dispatchEvent(new Event("change", { bubbles: true }));
       }
-    }, `${tag} - Comprehensive Cross-Platform Anti-Ban Fortification & Multi-Layer Stealth`);
+    }, `${tag} - Complete Start/Stop/Status on Windows, Linux, macOS and Android`);
 
     const bodyTextarea = await ghPage.$("#release_body") || await ghPage.$("textarea[name=\"release[body]\"]");
     if (bodyTextarea) {
