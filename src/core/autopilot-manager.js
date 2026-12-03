@@ -358,8 +358,16 @@ async function launchSocialAutopilot({ foreground = false } = {}) {
   // Stop Job Autopilot if running
   stopInactiveModes(MODES.SOCIAL);
 
-  // Ensure Social Browser (CDP 9222)
-  if (!await isCdpActive(9222)) {
+  // Ensure Social Browser. In Conzyx mode the app owns the browser: the
+  // worker drives the attached visible tab through the bridge port, so
+  // never launch a browser here, just require the bridge to be live.
+  const socialPort = Number(new URL(CONFIG.CDP_URL).port || 9222);
+  if (process.env.CONZYX_MODE === "1") {
+    if (!await isCdpActive(socialPort)) {
+      throw new Error(`Social browser bridge is not active on :${socialPort}. Open the login tab in Conzyx and attach first.`);
+    }
+    console.log(`✅ Social browser bridge active on :${socialPort}.`);
+  } else if (!await isCdpActive(9222)) {
     console.log("🌐 Launching Browser for Social Autopilot (CDP :9222)...");
     await launchBrowser();
   } else {
@@ -399,11 +407,25 @@ async function launchJobAutopilot({ foreground = false } = {}) {
   });
   if (jobBrowser.status !== 0) throw new Error("Dedicated job browser could not be started.");
   const configuredPort = Number(new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223);
-  const cdpPort = (await isCdpActive(configuredPort)) ? configuredPort : 9222;
+  // In Conzyx mode never fall back to :9222: that port is the agent's
+  // headless browser, and the freelancer-only purge must not close its
+  // tabs. Fail loudly instead so the app can show the real state.
+  let cdpPort = configuredPort;
+  if (process.env.CONZYX_MODE === "1") {
+    if (!await isCdpActive(configuredPort)) {
+      throw new Error(`Dedicated job browser is not active on :${configuredPort}. Start it from Conzyx first.`);
+    }
+  } else {
+    cdpPort = (await isCdpActive(configuredPort)) ? configuredPort : 9222;
+  }
   console.log(`✅ Job browser CDP active on :${cdpPort}.`);
 
-  // Enforce ONLY Freelancer.com tabs
-  await enforceFreelancerOnlyBrowser(cdpPort);
+  // Enforce ONLY Freelancer.com tabs, except on the shared visible tab:
+  // the purge would close the user's own tabs there. Conzyx sets
+  // JOB_SKIP_TAB_PURGE=1 when the job worker runs on the shared tab.
+  if (process.env.JOB_SKIP_TAB_PURGE !== "1") {
+    await enforceFreelancerOnlyBrowser(cdpPort);
+  }
 
   // Ensure Job candidate profile exists
   if (!fs.existsSync(CONFIG.JOB_PROFILE_PATH)) {

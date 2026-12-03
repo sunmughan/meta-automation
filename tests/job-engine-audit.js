@@ -98,7 +98,7 @@ function runJobEngineAudit() {
     assert(code.includes("case \"start\""), "threads-agent.js must handle a start command");
     assert(code.includes("case \"stop\""), "threads-agent.js must handle a stop command");
     assert(code.includes("Social Worker"), "threads status must report worker liveness");
-    assert(code.includes("Social CDP :9222"), "threads status must report CDP reachability");
+    assert(code.includes("Social CDP :${socialPort}"), "threads status must report CDP reachability");
   });
 
   test("stop-job-automation never kills a job-agent status/scan/auth invocation", () => {

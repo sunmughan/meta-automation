@@ -175,12 +175,15 @@ async function printStatus() {
   const active = autopilotManager.getActiveMode();
   const jobPid = autopilotManager.readPid(autopilotManager.PID_FILES.job);
   const jobAlive = jobPid && autopilotManager.isProcessAlive(jobPid);
-  const jobCdpPort = (await isCdpActive(9223)) ? 9223 : ((await isCdpActive(9222)) ? 9222 : null);
+  // Prefer the configured job browser port (Conzyx: dedicated :9243 or the
+  // shared visible-tab bridge); fall back to the desktop defaults.
+  const jobPort = Number(new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223);
+  const jobCdpPort = (await isCdpActive(jobPort)) ? jobPort : ((await isCdpActive(9223)) ? 9223 : ((await isCdpActive(9222)) ? 9222 : null));
   console.log(JSON.stringify({
     enabled: CONFIG.JOB_AUTOMATION_ENABLED,
     autopilotMode: active.mode || "none",
     jobWorker: jobAlive ? { running: true, pid: jobPid } : { running: false, pid: jobPid },
-    jobCdp: jobCdpPort ? { active: true, port: jobCdpPort } : { active: false, port: 9223 },
+    jobCdp: jobCdpPort ? { active: true, port: jobCdpPort } : { active: false, port: jobPort },
     googleAccountEmail: CONFIG.GOOGLE_ACCOUNT_EMAIL,
     remoteOnly: CONFIG.JOB_REMOTE_ONLY,
     projectOnly: CONFIG.JOB_PROJECT_ONLY,

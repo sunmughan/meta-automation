@@ -514,8 +514,10 @@ async function commandStatus() {
   console.log(`Autopilot:`);
   console.log(`  Active Mode      : ${active.mode ? `${active.name}${active.pid ? ` (PID ${active.pid})` : ""}` : "NONE (IDLE)"}`);
   console.log(`  Social Worker    : ${socialAlive ? `RUNNING (PID ${socialPid})` : "NOT RUNNING"}`);
-  console.log(`  Social CDP :9222 : ${(await isCdpActive(9222)) ? "ACTIVE" : "OFFLINE"}`);
-  console.log(`  Job CDP :9223    : ${(await isCdpActive(9223)) ? "ACTIVE" : "OFFLINE"}`);
+  const socialPort = Number(new URL(CONFIG.CDP_URL).port || 9222);
+  const jobPort = Number(new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223);
+  console.log(`  Social CDP :${socialPort} : ${(await isCdpActive(socialPort)) ? "ACTIVE" : "OFFLINE"}`);
+  console.log(`  Job CDP :${jobPort}    : ${(await isCdpActive(jobPort)) ? "ACTIVE" : "OFFLINE"}`);
   console.log(`Configuration:`);
   console.log(`  Operational Mode : DRY_RUN=${CONFIG.DRY_RUN}, APPROVAL_MODE=${CONFIG.APPROVAL_MODE}`);
   console.log(`  Live Posting     : ${CONFIG.POSTING_ENABLED ? "ENABLED" : "DISABLED (Safety Locked)"}`);
@@ -1002,35 +1004,35 @@ async function commandOnboard(options = {}) {
     excluded: options.excludedServices || saved.company?.excluded || "Graphic Design, SEO, Accounting, Recruitment"
   };
   let behavior = {
-    voice: saved.behavior?.voice || "Professional, human, concise, helpful",
-    objective: saved.behavior?.objective || "Build genuine business relationships and discover relevant opportunities",
-    cta: saved.behavior?.cta || "",
-    forbidden: saved.behavior?.forbidden || "",
-    autoLike: saved.behavior?.autoLike ?? false,
-    autoComment: saved.behavior?.autoComment ?? false,
-    autoReply: saved.behavior?.autoReply ?? false,
-    autoDm: saved.behavior?.autoDm ?? false,
-    autoFollow: saved.behavior?.autoFollow ?? false,
-    autoConnect: saved.behavior?.autoConnect ?? false,
-    autoPublish: saved.behavior?.autoPublish ?? false
+    voice: options.behavior?.voice || saved.behavior?.voice || "Professional, human, concise, helpful",
+    objective: options.behavior?.objective || saved.behavior?.objective || "Build genuine business relationships and discover relevant opportunities",
+    cta: options.behavior?.cta || saved.behavior?.cta || "",
+    forbidden: options.behavior?.forbidden || saved.behavior?.forbidden || "",
+    autoLike: options.behavior?.autoLike ?? saved.behavior?.autoLike ?? false,
+    autoComment: options.behavior?.autoComment ?? saved.behavior?.autoComment ?? false,
+    autoReply: options.behavior?.autoReply ?? saved.behavior?.autoReply ?? false,
+    autoDm: options.behavior?.autoDm ?? saved.behavior?.autoDm ?? false,
+    autoFollow: options.behavior?.autoFollow ?? saved.behavior?.autoFollow ?? false,
+    autoConnect: options.behavior?.autoConnect ?? saved.behavior?.autoConnect ?? false,
+    autoPublish: options.behavior?.autoPublish ?? saved.behavior?.autoPublish ?? false
   };
   let browser = {
-    type: saved.browser?.type || CONFIG.BROWSER_TYPE || "auto",
-    cdpUrl: saved.browser?.cdpUrl || CONFIG.CDP_URL || "http://127.0.0.1:9222",
-    platforms: saved.browser?.platforms || ["threads", "facebook", "linkedin"],
-    mode: saved.browser?.mode || CONFIG.EXECUTION_MODE || "round-robin"
+    type: options.browser?.type || saved.browser?.type || CONFIG.BROWSER_TYPE || "auto",
+    cdpUrl: options.browser?.cdpUrl || saved.browser?.cdpUrl || CONFIG.CDP_URL || "http://127.0.0.1:9222",
+    platforms: options.browser?.platforms || saved.browser?.platforms || ["threads", "facebook", "linkedin"],
+    mode: options.browser?.mode || saved.browser?.mode || CONFIG.EXECUTION_MODE || "round-robin"
   };
   let safety = {
-    dryRun: saved.safety?.dryRun ?? true,
-    approval: saved.safety?.approval ?? true,
-    likes: Number(saved.safety?.likes || 30),
-    comments: Number(saved.safety?.comments || 5),
-    replies: Number(saved.safety?.replies || 5),
-    dms: Number(saved.safety?.dms || 5),
-    follows: Number(saved.safety?.follows || 10),
-    connects: Number(saved.safety?.connects || 10),
-    publishes: Number(saved.safety?.publishes || 2),
-    scanSeconds: Number(saved.safety?.scanSeconds || 300)
+    dryRun: options.safety?.dryRun ?? saved.safety?.dryRun ?? true,
+    approval: options.safety?.approval ?? saved.safety?.approval ?? true,
+    likes: Number(options.safety?.likes ?? saved.safety?.likes ?? 30),
+    comments: Number(options.safety?.comments ?? saved.safety?.comments ?? 5),
+    replies: Number(options.safety?.replies ?? saved.safety?.replies ?? 5),
+    dms: Number(options.safety?.dms ?? saved.safety?.dms ?? 5),
+    follows: Number(options.safety?.follows ?? saved.safety?.follows ?? 10),
+    connects: Number(options.safety?.connects ?? saved.safety?.connects ?? 10),
+    publishes: Number(options.safety?.publishes ?? saved.safety?.publishes ?? 2),
+    scanSeconds: Number(options.safety?.scanSeconds ?? saved.safety?.scanSeconds ?? 300)
   };
 
   const parseList = value => Array.isArray(value) ? value.map(item => String(item).trim()).filter(Boolean) : String(value || "").split(",").map(item => item.trim()).filter(Boolean);
@@ -1229,9 +1231,20 @@ async function main() {
 
   switch (cmd) {
     case "onboard":
-    case "configure":
-      process.exit(await commandOnboard());
+    case "configure": {
+      // Conzyx: non-interactive onboard from a JSON answers file written
+      // by the app's config dialog. Same writer, no prompts.
+      const answersIdx = process.argv.indexOf("--answers");
+      let options = {};
+      if (answersIdx >= 0 && process.argv[answersIdx + 1]) {
+        options = {
+          nonInteractive: true,
+          ...JSON.parse(fs.readFileSync(process.argv[answersIdx + 1], "utf8"))
+        };
+      }
+      process.exit(await commandOnboard(options));
       break;
+    }
     case "auth":
       process.exit(await commandAuth());
       break;

@@ -16,7 +16,7 @@
  *
  * Features:
  *  1. Auto-detects system default browser or running browser session.
- *  2. Supports explicit choice via CLI flag (`--browser=chrome|edge|brave|chromium|auto`)
+ *  2. Supports explicit choice via CLI flag (`--browser=chrome|edge|brave|chromium|chromix|auto`)
  *     or environment variable (`BROWSER_TYPE=chrome`).
  *  3. Connects to existing tabs/sessions without losing logins or cookies.
  *  4. Automatically starts remote debugging (CDP) on port 9222.
@@ -248,6 +248,16 @@ function getBrowserCatalog() {
       ],
       userDataDir: path.join(home, ".config/chromium"),
       flags: []
+    },
+    // Conzyx: the app's own self-contained Chromium fork, installed at
+    // /opt/chromix inside the guest. The catalog never knew it, so
+    // BROWSER_TYPE=chromix used to throw "browser not found".
+    chromix: {
+      name: "Chromix",
+      type: "chromix",
+      binaries: ["/opt/chromix/chromix", "/opt/chromix/chrome"],
+      userDataDir: path.join(home, ".config/chromix"),
+      flags: ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
     }
   };
 }
@@ -303,6 +313,7 @@ function detectRunningBrowser() {
       if (pgrep.includes("chrome")) return "chrome";
       if (pgrep.includes("edge") || pgrep.includes("msedge")) return "edge";
       if (pgrep.includes("chromium")) return "chromium";
+      if (pgrep.includes("chromix")) return "chromix";
     } catch (e) {}
   }
   return null;
@@ -416,8 +427,8 @@ function resolveBrowser(preference = null) {
     }
   }
 
-  // 4. Installed browser search order: Brave -> Chrome -> Edge -> Chromium
-  const priorityOrder = ["brave", "chrome", "edge", "chromium"];
+  // 4. Installed browser search order: Brave -> Chrome -> Edge -> Chromium -> Chromix
+  const priorityOrder = ["brave", "chrome", "edge", "chromium", "chromix"];
   for (const type of priorityOrder) {
     const item = catalog[type];
     if (!item) continue;

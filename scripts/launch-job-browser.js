@@ -46,7 +46,9 @@ async function launch() {
     console.log(`Job browser CDP already active on ${CONFIG.JOB_BROWSER_CDP_URL}`);
     return true;
   }
-  if (port !== 9222 && await isActive(9222)) {
+  // In Conzyx mode :9222 is the agent's headless browser; never reuse it
+  // for jobs, the freelancer-only purge must not touch its tabs.
+  if (port !== 9222 && process.env.CONZYX_MODE !== "1" && await isActive(9222)) {
     console.log(`Job browser reusing active browser on CDP :9222`);
     return true;
   }
@@ -65,6 +67,10 @@ async function launch() {
     "--no-first-run",
     "--no-default-browser-check",
     "--restore-last-session",
+    // Conzyx: the job browser runs headless on its own port, no display.
+    ...(process.env.CONZYX_MODE === "1"
+      ? ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
+      : []),
     ...(browser.flags || [])
   ];
 

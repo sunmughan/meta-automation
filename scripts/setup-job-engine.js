@@ -4,7 +4,15 @@ const readline = require("readline");
 const CONFIG = require("../config");
 const { createCandidateProfile, saveCandidateProfile } = require("../src/jobs/profile/profile-engine");
 
-function ask(question) {
+// Conzyx: non-interactive answers loaded from --answers <json> by main().
+// When set, ask() returns the filed answer (or "" so the caller's default
+// applies) instead of prompting. Keys: googleAccountEmail, baseResumePath,
+// applicationMode, minMatchScore, maxApplicationsPerDay, hasPortfolio,
+// portfolioUrl, portfolioConsent.
+let cliAnswers = null;
+
+function ask(question, key) {
+  if (cliAnswers && key) return Promise.resolve(String(cliAnswers[key] ?? ""));
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise(resolve => {
     rl.question(question, answer => {
@@ -63,6 +71,12 @@ async function askSecret(question) {
 }
 
 async function main() {
+  // Conzyx: --answers <json> runs the whole setup without prompts.
+  const answersIdx = process.argv.indexOf("--answers");
+  if (answersIdx >= 0 && process.argv[answersIdx + 1]) {
+    cliAnswers = JSON.parse(fs.readFileSync(process.argv[answersIdx + 1], "utf8"));
+  }
+
   const envPath = path.join(CONFIG.ROOT_DIR, ".env");
   const examplePath = path.join(CONFIG.ROOT_DIR, ".env.example");
 
@@ -73,11 +87,11 @@ async function main() {
   console.log("\n=== Meta Automation • Agentic Job Revenue Engine Setup ===\n");
 
   console.log("AI runtime: " + (CONFIG.AI_PROVIDER || "antigravity") + " (primary)");
-  const email = (await ask(`Google account email [${CONFIG.GOOGLE_ACCOUNT_EMAIL}]: `)).trim() || CONFIG.GOOGLE_ACCOUNT_EMAIL;
-  const resume = (await ask(`Base resume path [${CONFIG.JOB_BASE_RESUME_PATH || "not set"}]: `)).trim() || CONFIG.JOB_BASE_RESUME_PATH;
-  const mode = (await ask(`Application mode (auto/manual) [${CONFIG.JOB_APPLICATION_MODE}]: `)).trim().toLowerCase() || CONFIG.JOB_APPLICATION_MODE;
-  const minScore = (await ask(`Minimum AI match score [${CONFIG.JOB_MIN_MATCH_SCORE}]: `)).trim() || String(CONFIG.JOB_MIN_MATCH_SCORE);
-  const dailyLimit = (await ask(`Maximum verified applications per 24h [${CONFIG.JOB_MAX_APPLICATIONS_PER_DAY}]: `)).trim() || String(CONFIG.JOB_MAX_APPLICATIONS_PER_DAY);
+  const email = (await ask(`Google account email [${CONFIG.GOOGLE_ACCOUNT_EMAIL}]: `, "googleAccountEmail")).trim() || CONFIG.GOOGLE_ACCOUNT_EMAIL;
+  const resume = (await ask(`Base resume path [${CONFIG.JOB_BASE_RESUME_PATH || "not set"}]: `, "baseResumePath")).trim() || CONFIG.JOB_BASE_RESUME_PATH;
+  const mode = (await ask(`Application mode (auto/manual) [${CONFIG.JOB_APPLICATION_MODE}]: `, "applicationMode")).trim().toLowerCase() || CONFIG.JOB_APPLICATION_MODE;
+  const minScore = (await ask(`Minimum AI match score [${CONFIG.JOB_MIN_MATCH_SCORE}]: `, "minMatchScore")).trim() || String(CONFIG.JOB_MIN_MATCH_SCORE);
+  const dailyLimit = (await ask(`Maximum verified applications per 24h [${CONFIG.JOB_MAX_APPLICATIONS_PER_DAY}]: `, "maxApplicationsPerDay")).trim() || String(CONFIG.JOB_MAX_APPLICATIONS_PER_DAY);
 
   await setEnvValue("GOOGLE_ACCOUNT_EMAIL", email);
   await setEnvValue("GOOGLE_AUTH_ORIGIN", CONFIG.GOOGLE_AUTH_ORIGIN);
@@ -97,7 +111,7 @@ async function main() {
   await setEnvValue("JOB_AUTOMATION_ENABLED", "true");
 
   console.log("\n--- Freelancer.com Portfolio Preferences ---");
-  const hasExistingPortfolio = (await ask("Have you already created an existing portfolio, GitHub profile, or personal showcase? (y/n) [y]: ")).trim().toLowerCase();
+  const hasExistingPortfolio = (await ask("Have you already created an existing portfolio, GitHub profile, or personal showcase? (y/n) [y]: ", "hasPortfolio")).trim().toLowerCase();
   const userHasPortfolio = !hasExistingPortfolio.startsWith("n");
 
   let portfolioUrl = "";
@@ -105,11 +119,11 @@ async function main() {
   let isAiPortfolio = true;
 
   if (userHasPortfolio) {
-    portfolioUrl = (await ask("Enter your Portfolio URL, GitHub profile, or LinkedIn URL [https://github.com/sunmughan]: ")).trim() || "https://github.com/sunmughan";
-    portfolioConsent = (await ask("For Freelancer.com, do you want AI to automatically generate and sync your portfolio projects from your profile, or will you create them manually yourself? (auto/manual) [auto]: ")).trim().toLowerCase() || "auto";
+    portfolioUrl = (await ask("Enter your Portfolio URL, GitHub profile, or LinkedIn URL [https://github.com/sunmughan]: ", "portfolioUrl")).trim() || "https://github.com/sunmughan";
+    portfolioConsent = (await ask("For Freelancer.com, do you want AI to automatically generate and sync your portfolio projects from your profile, or will you create them manually yourself? (auto/manual) [auto]: ", "portfolioConsent")).trim().toLowerCase() || "auto";
     isAiPortfolio = portfolioConsent === "auto" || portfolioConsent === "yes" || portfolioConsent === "y" || portfolioConsent === "true";
   } else {
-    portfolioConsent = (await ask("Do you want AI to generate and sync standard flagship portfolio projects for you on Freelancer.com? (auto/manual) [auto]: ")).trim().toLowerCase() || "auto";
+    portfolioConsent = (await ask("Do you want AI to generate and sync standard flagship portfolio projects for you on Freelancer.com? (auto/manual) [auto]: ", "portfolioConsent")).trim().toLowerCase() || "auto";
     isAiPortfolio = portfolioConsent === "auto" || portfolioConsent === "yes" || portfolioConsent === "y" || portfolioConsent === "true";
   }
 

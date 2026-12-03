@@ -47,8 +47,12 @@ async function printStatus() {
   } else {
     console.log("  ACTIVE MODE : NONE (IDLE)");
   }
-  console.log(`  Social Browser CDP :9222 : ${(await isCdpActive(9222)) ? "ACTIVE" : "OFFLINE"}`);
-  console.log(`  Job Browser CDP :9223    : ${(await isCdpActive(9223)) ? "ACTIVE" : "OFFLINE"}`);
+  // Ports come from config, not hardcoded: Conzyx points social at the
+  // visible-tab bridge port and jobs at the dedicated job browser port.
+  const socialPort = Number(new URL(CONFIG.CDP_URL).port || 9222);
+  const jobPort = Number(new URL(CONFIG.JOB_BROWSER_CDP_URL).port || 9223);
+  console.log(`  Social Browser CDP :${socialPort} : ${(await isCdpActive(socialPort)) ? "ACTIVE" : "OFFLINE"}`);
+  console.log(`  Job Browser CDP :${jobPort}    : ${(await isCdpActive(jobPort)) ? "ACTIVE" : "OFFLINE"}`);
   console.log(`  Log files : ${LOG_FILES.social}, ${LOG_FILES.job}`);
 }
 
